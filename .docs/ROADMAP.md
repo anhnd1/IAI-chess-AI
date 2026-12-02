@@ -41,7 +41,7 @@
 |---|---|---|
 | D1 | Rules library | **shakmaty**: by the python-chess author, used in Lichess production, Polyglot-compatible Zobrist |
 | D2 | License | **GPL-3.0-or-later**: the owner has no preference, and shakmaty and chessground require GPL anyway |
-| D3 | App stack | **Tauri 2 + TypeScript + chessground.** The engine runs as its own native process, so the UI technology has no effect on engine speed. |
+| D3 | App stack | **Web UI first**: `andy-app` (Rust: axum + tokio) serves a TypeScript + chessground UI on `127.0.0.1` and opens it in the browser. Tauri needs Microsoft's C++ Build Tools, which would add 2–3 GB to C: (it only has ~10 GB free), so the desktop wrapper is deferred. The engine runs as its own native process either way, so the UI technology has no effect on engine speed. |
 | D4 | Legacy Python | Frozen on branch **`legacy`** (tag `v0.0`). `main` starts fresh as the Rust project. |
 | D5 | Piece set | Open-source SVG set from Lichess's collection, default **cburnett** |
 | D6 | Opening book | `final-book.bin` by default, played for **variety** (not always e4/d4; see B4) |
@@ -82,8 +82,9 @@
 - [x] 0.1 Freeze v0.0: branch `legacy` and tag `v0.0` at the last Python commit.
 - [ ] 0.2 Toolchains:
   - [x] Rust via rustup.
-  - [ ] MSVC Build Tools (needed for Tauri on Windows).
-  - [ ] Node LTS + pnpm (for the app, Phase D).
+  - [ ] MSVC Build Tools: skipped for now (C: space); see D3.
+  - [x] Node LTS, portable at `D:\nodejs` (npm cache and global prefix also on D:).
+  - [x] MinGW-w64 (WinLibs, msvcrt) at `D:\mingw64`: the GNU Rust toolchain needs its `dlltool`/`as` for `windows-sys`.
 - [ ] 0.3 Check the license and source of `final-book.bin` and record them in `assets/books/LICENSE.md`.
 
 ### Phase A — Fresh repository
@@ -134,23 +135,23 @@ Port in small steps. Each step needs green tests, and each fixed `L`-defect gets
 ### Phase D — The app (playable v0.5)
 
 ```
-UI (TypeScript + chessground)
-   ⇅  Tauri commands / events
-App backend (Rust): Game · Clock · Settings · UciClient
+Browser UI (TypeScript + chessground, app/ui)
+   ⇅  WebSocket (JSON) on 127.0.0.1:7700
+andy-app (Rust, crates/app): Session actor · Game · Clocks · engine processes
    ⇅  stdin/stdout (UCI)
-andy processes: [player engine(s)] + [analysis engine for the eval bar]
+andy processes: [White engine] [Black engine] + [analysis engine for the eval bar]
 ```
 
-- [ ] D1 **Tauri skeleton**: the `andy` binary is bundled as a sidecar. Dev commands go in `CLAUDE.md`.
-- [ ] D2 **Game core in the backend**: `Game` (position, SAN moves, result + reason). Commands: `new_game`, `legal_dests`, `make_move`, `takeback`. A state-changed event on every move.
-- [ ] D3 **Board**: chessground with click and drag, legal-move dots, last-move and check highlights, a promotion picker, flip board, and animations. cburnett pieces.
-- [ ] D4 **Modes**: Human vs Human, Human vs Andy (White / Black / random), Andy vs Andy.
-- [ ] D5 **Timed mode**: presets 1+0, 3+0, 3+2, 5+0, 10+0, 10+5, 15+10, plus custom. The clocks live in the backend. A flag loses, unless the opponent has insufficient mating material, in which case it's a draw. Andy gets `wtime/btime/winc/binc`.
-- [ ] D6 **Endless mode**: no clocks. A think-time setting and a **Move now** button.
-- [ ] D7 **Eval bar**: a separate analysis `andy` process runs `go infinite` on each new position. It shows win probability (Lichess-style logistic of cp), `M3` for mates, and the numeric score, from the perspective of the bottom side. It has a toggle and is off by default in timed games vs Andy, where it would steal CPU from the playing engine. In Andy vs Andy games, it shows the engines' own scores.
-- [ ] D8 **Move list and results**: a SAN list where clicking a move views that past position. A result banner with the reason. New game, resign, and takeback (off in timed games).
-- [ ] D9 **Settings persistence** (JSON in the app config dir).
-- [ ] D10 **Windows build** through the Tauri bundler.
+- [x] D1 **App skeleton**: `andy-app` serves `app/ui/dist` and a WebSocket, and starts `andy` processes from its own directory. Dev commands are in `CLAUDE.md`. (Tauri wrapper deferred; see D3.)
+- [x] D2 **Game core in the backend**: `Game` (position, SAN moves, result + reason). Commands: `new_game`, `legal_dests`, `make_move`, `takeback`. A state-changed event on every move.
+- [x] D3 **Board**: chessground with click and drag, legal-move dots, last-move and check highlights, a promotion picker, flip board, and animations. cburnett pieces.
+- [x] D4 **Modes**: Human vs Human, Human vs Andy (White / Black / random), Andy vs Andy.
+- [x] D5 **Timed mode**: presets 1+0, 3+0, 3+2, 5+0, 10+0, 10+5, 15+10, plus custom. The clocks live in the backend. A flag loses, unless the opponent has insufficient mating material, in which case it's a draw. Andy gets `wtime/btime/winc/binc`.
+- [x] D6 **Endless mode**: no clocks. A think-time setting and a **Move now** button.
+- [x] D7 **Eval bar**: a separate analysis `andy` process runs `go infinite` on each new position. It shows win probability (Lichess-style logistic of cp), `M3` for mates, and the numeric score, from the perspective of the bottom side. It has a toggle and is off by default in timed games vs Andy, where it would steal CPU from the playing engine. (Andy vs Andy also uses the analysis engine; showing the players' own scores instead is a possible refinement.)
+- [x] D8 **Move list and results**: a SAN list where clicking a move views that past position. A result banner with the reason. New game, resign, and takeback (off in timed games).
+- [x] D9 **Settings persistence**: the new-game form is remembered in the browser's localStorage.
+- [ ] D10 **Windows build**: a zip with `andy.exe`, `andy-app.exe`, the UI, and the book (or embed the UI into `andy-app`). The Tauri installer comes later.
 
 ### v0.5 exit criteria
 

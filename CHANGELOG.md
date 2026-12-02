@@ -18,6 +18,14 @@
 - Polyglot book with `Best`, `Weighted`, and `Varied` modes (default `Varied`, variety 50).
 - UCI protocol (`andy` with no arguments), with options for Hash, Move Overhead, and the book settings (OwnBook, BookFile, BookMode, BookVariety, BookMaxPly), plus Seed.
 - `andy bench`, `andy book`, and `tools/selfplay.py`.
+- `andy-app`: plays in the browser (local server on 127.0.0.1:7700).
+  - Modes: Human vs Human, Human vs Andy, Andy vs Andy.
+  - Timed games with backend clocks, increment, and flag detection, including the timeout-vs-insufficient-material draw.
+  - Endless games with a think time or "Move now".
+  - Eval bar driven by a separate analysis engine.
+  - Move list with past-position viewing, takeback (endless games only), resignation, and a result banner with the reason.
+  - Green board with the cburnett pieces.
+- A fixed `movetime` no longer loses most of a short think time to the move overhead.
 
 ## v0.0
 

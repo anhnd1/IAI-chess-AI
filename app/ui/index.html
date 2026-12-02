@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Andy Chess</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'%3E%3Crect width='8' height='8' fill='%23eeeed2'/%3E%3Cpath fill='%23769656' d='M0 0h4v4H0zM4 4h4v4H4z'/%3E%3C/svg%3E" />
+  </head>
+  <body>
+    <header class="topbar">
+      <h1>Andy</h1>
+      <span id="status" class="status"></span>
+      <button id="btn-new" class="primary">New game</button>
+    </header>
+
+    <main class="layout">
+      <div class="eval" id="eval" title="Evaluation (Andy's analysis)">
+        <div class="eval-fill" id="eval-fill"></div>
+        <span class="eval-label" id="eval-label"></span>
+      </div>
+
+      <div class="board-col">
+        <div class="player-row" id="row-top">
+          <span class="player-name"></span>
+          <span class="clock"></span>
+        </div>
+        <div class="board-wrap">
+          <div id="board"></div>
+          <div id="promotion" class="promotion" hidden></div>
+          <div id="banner" class="banner" hidden></div>
+        </div>
+        <div class="player-row" id="row-bottom">
+          <span class="player-name"></span>
+          <span class="clock"></span>
+        </div>
+      </div>
+
+      <aside class="side">
+        <div id="thinking" class="thinking"></div>
+        <ol id="moves" class="moves"></ol>
+        <div class="controls">
+          <button id="btn-move-now" title="Make Andy move now">Move now</button>
+          <button id="btn-takeback" title="Take back">Takeback</button>
+          <button id="btn-resign">Resign</button>
+          <button id="btn-flip" title="Flip board (F)">Flip</button>
+          <label class="toggle"><input type="checkbox" id="chk-eval" /> Eval bar</label>
+        </div>
+      </aside>
+    </main>
+
+    <dialog id="dlg-new">
+      <form method="dialog" id="form-new">
+        <h2>New game</h2>
+
+        <fieldset>
+          <legend>Opponent</legend>
+          <label><input type="radio" name="mode" value="engine" checked /> You vs Andy</label>
+          <label><input type="radio" name="mode" value="human" /> Two players</label>
+          <label><input type="radio" name="mode" value="selfplay" /> Andy vs Andy</label>
+        </fieldset>
+
+        <fieldset id="fs-side">
+          <legend>You play</legend>
+          <label><input type="radio" name="side" value="white" checked /> White</label>
+          <label><input type="radio" name="side" value="black" /> Black</label>
+          <label><input type="radio" name="side" value="random" /> Random</label>
+        </fieldset>
+
+        <fieldset>
+          <legend>Time</legend>
+          <label><input type="radio" name="time" value="timed" checked /> Timed</label>
+          <label><input type="radio" name="time" value="endless" /> Endless</label>
+          <div id="opt-timed" class="sub">
+            <select name="preset">
+              <option value="1+0">1+0 bullet</option>
+              <option value="3+0">3+0 blitz</option>
+              <option value="3+2">3+2 blitz</option>
+              <option value="5+0">5+0 blitz</option>
+              <option value="10+0" selected>10+0 rapid</option>
+              <option value="10+5">10+5 rapid</option>
+              <option value="15+10">15+10 rapid</option>
+              <option value="custom">Custom…</option>
+            </select>
+            <span id="custom-time" hidden>
+              <input type="number" name="minutes" min="0.5" max="180" step="0.5" value="10" /> min +
+              <input type="number" name="increment" min="0" max="60" value="0" /> s
+            </span>
+          </div>
+          <div id="opt-endless" class="sub" hidden>
+            Andy thinks
+            <select name="think">
+              <option value="2000">2 seconds</option>
+              <option value="5000" selected>5 seconds</option>
+              <option value="10000">10 seconds</option>
+              <option value="30000">30 seconds</option>
+              <option value="60000">1 minute</option>
+              <option value="0">until I press “Move now”</option>
+            </select>
+            per move
+          </div>
+        </fieldset>
+
+        <label class="toggle"><input type="checkbox" name="evalbar" /> Show eval bar</label>
+        <p class="hint">Off by default in timed games vs Andy: the analysis costs Andy CPU time, and it helps you.</p>
+
+        <div class="dialog-actions">
+          <button value="cancel" formnovalidate>Cancel</button>
+          <button value="start" class="primary">Start</button>
+        </div>
+      </form>
+    </dialog>
+
+    <div id="toast" class="toast" hidden></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

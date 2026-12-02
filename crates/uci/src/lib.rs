@@ -1,9 +1,108 @@
 //! UCI (Universal Chess Interface) protocol support for Andy.
 //!
-//! The engine side ([`parse`]) turns GUI command lines into [`GuiCommand`]s. The
-//! client side (driving engine processes from the app) comes with roadmap Phase D.
+//! - Engine side: [`parse`] turns GUI command lines into [`GuiCommand`]s.
+//! - GUI side: [`parse_engine_line`] turns engine output into [`EngineMessage`]s.
 
 use std::time::Duration;
+
+/// A line printed by an engine.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EngineMessage {
+    UciOk,
+    ReadyOk,
+    /// `bestmove <move> [ponder <move>]`; `best` is `None` for `0000` / `(none)`.
+    BestMove {
+        best: Option<String>,
+        ponder: Option<String>,
+    },
+    Info(Info),
+    /// `id`, `option`, and anything else.
+    Other(String),
+}
+
+/// Score in an `info` line, from the side to move's point of view.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InfoScore {
+    Cp(i32),
+    Mate(i32),
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Info {
+    pub depth: Option<u32>,
+    pub seldepth: Option<u32>,
+    pub score: Option<InfoScore>,
+    pub nodes: Option<u64>,
+    pub nps: Option<u64>,
+    pub time_ms: Option<u64>,
+    pub hashfull: Option<u32>,
+    pub pv: Vec<String>,
+    /// `info string ...`
+    pub string: Option<String>,
+}
+
+/// Parses one line of engine output. Returns `None` for blank lines.
+pub fn parse_engine_line(line: &str) -> Option<EngineMessage> {
+    let tokens: Vec<&str> = line.split_whitespace().collect();
+    let (&first, rest) = tokens.split_first()?;
+    Some(match first {
+        "uciok" => EngineMessage::UciOk,
+        "readyok" => EngineMessage::ReadyOk,
+        "bestmove" => {
+            let real = |m: Option<&&str>| {
+                m.filter(|m| !matches!(**m, "0000" | "(none)"))
+                    .map(|m| (*m).to_owned())
+            };
+            let ponder = rest
+                .iter()
+                .position(|t| *t == "ponder")
+                .and_then(|i| real(rest.get(i + 1)));
+            EngineMessage::BestMove {
+                best: real(rest.first()),
+                ponder,
+            }
+        }
+        "info" => EngineMessage::Info(parse_info(rest)),
+        _ => EngineMessage::Other(line.trim().to_owned()),
+    })
+}
+
+fn parse_info(rest: &[&str]) -> Info {
+    let mut info = Info::default();
+    let mut i = 0;
+    while i < rest.len() {
+        let next = rest.get(i + 1);
+        let mut consumed = 2;
+        match rest[i] {
+            "depth" => info.depth = next.and_then(|s| s.parse().ok()),
+            "seldepth" => info.seldepth = next.and_then(|s| s.parse().ok()),
+            "nodes" => info.nodes = next.and_then(|s| s.parse().ok()),
+            "nps" => info.nps = next.and_then(|s| s.parse().ok()),
+            "time" => info.time_ms = next.and_then(|s| s.parse().ok()),
+            "hashfull" => info.hashfull = next.and_then(|s| s.parse().ok()),
+            "score" => {
+                let value = rest.get(i + 2).and_then(|s| s.parse().ok());
+                info.score = match (next, value) {
+                    (Some(&"cp"), Some(v)) => Some(InfoScore::Cp(v)),
+                    (Some(&"mate"), Some(v)) => Some(InfoScore::Mate(v)),
+                    _ => None,
+                };
+                consumed = 3;
+            }
+            "pv" => {
+                info.pv = rest[i + 1..].iter().map(|m| (*m).to_owned()).collect();
+                consumed = rest.len();
+            }
+            "string" => {
+                info.string = Some(rest[i + 1..].join(" "));
+                consumed = rest.len();
+            }
+            _ => consumed = 1,
+        }
+        i += consumed;
+    }
+    info
+}
 
 /// A command sent by the GUI to the engine.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -166,6 +265,38 @@ fn is_go_keyword(token: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn engine_lines() {
+        assert_eq!(parse_engine_line("readyok"), Some(EngineMessage::ReadyOk));
+        assert_eq!(
+            parse_engine_line("bestmove e2e4 ponder e7e5"),
+            Some(EngineMessage::BestMove {
+                best: Some("e2e4".into()),
+                ponder: Some("e7e5".into())
+            })
+        );
+        assert_eq!(
+            parse_engine_line("bestmove 0000"),
+            Some(EngineMessage::BestMove {
+                best: None,
+                ponder: None
+            })
+        );
+        let Some(EngineMessage::Info(info)) = parse_engine_line(
+            "info depth 7 seldepth 12 score mate -3 nodes 1234 nps 5000 hashfull 10 time 250 pv e2e4 e7e5 g1f3",
+        ) else {
+            panic!()
+        };
+        assert_eq!(info.depth, Some(7));
+        assert_eq!(info.score, Some(InfoScore::Mate(-3)));
+        assert_eq!(info.nodes, Some(1234));
+        assert_eq!(info.pv, ["e2e4", "e7e5", "g1f3"]);
+        let Some(EngineMessage::Info(info)) = parse_engine_line("info string book move") else {
+            panic!()
+        };
+        assert_eq!(info.string.as_deref(), Some("book move"));
+    }
 
     #[test]
     fn simple_commands() {

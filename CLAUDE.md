@@ -18,10 +18,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Commands
 
-On this machine, Rust uses the GNU toolchain (no MSVC Build Tools are installed). If `cargo` isn't on PATH, it's in `%USERPROFILE%\.cargo\bin`.
+This machine has no MSVC Build Tools (C: is nearly full, so don't install anything to C:). Rust uses the GNU toolchain with MinGW-w64 at `D:\mingw64\bin`; `windows-sys` needs its `dlltool`/`as`. Node is portable at `D:\nodejs`. All three are on the user PATH; a shell started before that change may need `$env:Path = "$env:USERPROFILE\.cargo\bin;D:\mingw64\bin;D:\nodejs;$env:Path"`.
 
 ```
-cargo build --release                                   # binary: target/release/andy(.exe)
+cargo build --release                                   # target/release/andy(.exe) and andy-app(.exe)
 cargo test --workspace                                  # all tests (fast perft subset)
 cargo test -p andy-engine --test perft divide_sums      # a single test by name filter
 cargo test --release -p andy-engine --test perft -- --ignored   # full perft suite (~3 s)
@@ -34,4 +34,14 @@ cargo run --release -p andy -- book assets/books/final-book.bin [fen]
 python tools/selfplay.py --engine target/release/andy.exe --games 10 --tc 5+0.05   # needs `pip install chess`
 ```
 
-The search's `stop` flag is never cleared by `Searcher::search`; callers reset it before starting a search (see `crates/cli/src/uci.rs`).
+App (`crates/app` backend + `app/ui` frontend):
+
+```
+cd app/ui; npm install; npm run build; cd ../..         # UI -> app/ui/dist (needed before running andy-app)
+cargo run --release -p andy-app                         # serves http://127.0.0.1:7700 and opens the browser
+cd app/ui; npm run dev                                  # hot-reload UI; proxies /ws to a running andy-app
+cd app/ui; npm run check                                # TypeScript type check
+```
+
+- The search's `stop` flag is never cleared by `Searcher::search`; callers reset it before starting a search (see `crates/cli/src/uci.rs`).
+- `andy-app` launches `andy` from its own directory, so build both in the same profile. Game rules, clocks, and engine control live in the backend (`crates/app/src/session.rs` is the single actor that owns them); the browser only renders state. The JSON protocol is mirrored in `app/ui/src/protocol.ts`, so keep both in sync.

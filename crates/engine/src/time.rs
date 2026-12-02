@@ -24,8 +24,10 @@ pub fn budget(limits: &Limits) -> TimeBudget {
     let mut budget = TimeBudget::default();
 
     if let Some(movetime) = limits.movetime {
-        // A fixed think time: use all of it (minus the overhead), no soft stop.
-        budget.hard = Some(movetime.saturating_sub(overhead).max(MIN_TIME));
+        // A fixed think time: use all of it, no soft stop. The overhead takes at most
+        // half, so short think times are not wiped out by a large overhead.
+        let margin = overhead.min(movetime / 2);
+        budget.hard = Some(movetime.saturating_sub(margin).max(MIN_TIME));
     }
 
     if let Some(clock) = &limits.clock {
@@ -98,6 +100,16 @@ mod tests {
                 hard: Some(Duration::from_millis(450))
             }
         );
+    }
+
+    #[test]
+    fn short_movetime_survives_a_large_overhead() {
+        let limits = Limits {
+            movetime: Some(Duration::from_millis(50)),
+            move_overhead: Duration::from_millis(100),
+            ..Limits::default()
+        };
+        assert_eq!(budget(&limits).hard, Some(Duration::from_millis(25)));
     }
 
     #[test]
