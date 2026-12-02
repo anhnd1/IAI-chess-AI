@@ -1,31 +1,34 @@
-# IAI-chess-AI
+# Andy
 
-## Hướng dẫn mở chương trình:
+Andy is a chess engine and desktop chess app written in Rust. It's a rewrite of an older Python project. That version (pygame + python-chess) is preserved on the [`legacy`](../../tree/legacy) branch and tagged `v0.0`.
 
-B1: Cài đặt phần mềm Visual Studio Code + python
+**Status:** early v0.5 development. The Rust workspace and perft-verified move generation are in place. Search, UCI, and the app are next. See the [roadmap](.docs/ROADMAP.md).
 
-B2: Clone repo chứa code của chương trình bằng cú pháp:
+## Building
+
+Requires stable Rust ([rustup](https://rustup.rs)).
+
 ```
-git clone https://github.com/anhnd1/IAI-chess-AI
-```
-
-B4: Mở chương trình Visual Studio Code, vào thư mục chứa repo đã clone ở trên, và cài đặt thư viện pygame + chess qua cú pháp sau trong terminal:
-```
-pip install pygame
-pip install chess
+cargo build --release
+cargo test --workspace
 ```
 
-B5: Chạy file ```main.py``` để bắt đầu chơi:
+```
+andy perft <depth> [fen]     # count legal move paths
+andy divide <depth> [fen]    # per-root-move breakdown
+```
 
-## Hướng dẫn chơi:
+## Layout
 
-Sau khi mở thành công chương trình, màn hình sẽ hiện ra cửa sổ sau:
+| Path | Contents |
+|---|---|
+| `crates/engine` | `andy-engine`: engine core (rules via [shakmaty](https://crates.io/crates/shakmaty), search, eval) |
+| `crates/uci` | `andy-uci`: UCI protocol support |
+| `crates/cli` | `andy`: the engine binary |
+| `assets/` | Opening books, piece sets, sounds (each with its license) |
+| `tests/data/` | Test suites (perft, …) |
+| `.docs/` | Roadmap and design notes |
 
-![image](https://github.com/anhnd1/IAI-chess-AI/assets/91740502/324668d2-1452-4ad2-8472-378a128d30c4)
+## License
 
-Có 3 chế độ chơi: người với người, người với bot, bot với bot.
-
-Ở chế độ người với bot, chọn vua đen để đi bên đen, vua trắng để đi bên trắng.
-Quân trắng luôn ở phía dưới, chưa hỗ trợ xoay bàn cờ.
-
-Với chế độ chơi có người tham gia, người chơi được phép quay trở lại nước đi trước.
+GPL-3.0-or-later. See [LICENSE](LICENSE).

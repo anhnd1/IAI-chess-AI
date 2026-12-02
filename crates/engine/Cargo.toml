@@ -1,0 +1,13 @@
+[package]
+name = "andy-engine"
+description = "Andy chess engine core: position, evaluation, search"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+shakmaty = "0.30.3"
+
+[lints]
+workspace = true

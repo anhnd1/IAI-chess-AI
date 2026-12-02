@@ -1,0 +1,30 @@
+[workspace]
+resolver = "3"
+members = ["crates/engine", "crates/uci", "crates/cli"]
+
+[workspace.package]
+version = "0.5.0-dev"
+edition = "2024"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/anhnd1/IAI-chess-AI"
+
+[workspace.dependencies]
+andy-engine = { path = "crates/engine" }
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+# Dependencies (shakmaty) are always optimized so perft tests stay fast in debug builds.
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.dev]
+opt-level = 1
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+panic = "abort"
