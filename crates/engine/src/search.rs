@@ -1,19 +1,26 @@
 //! Search: fail-soft negamax alpha-beta with iterative deepening.
 //!
-//! All search state lives in [`Searcher`]; nothing is global (fixes L15). Depth is
-//! counted honestly from the root: a depth-1 search looks at each root move once.
-//! Quiescence, draw detection, the transposition table, and move ordering beyond
-//! "previous best root move first" come in later roadmap steps (C3–C8).
+//! Ported from v0.0 with its defects fixed:
+//! - quiescence orders captures, includes queen promotions, and searches all evasions
+//!   when in check (L9); the main search extends checks instead of stopping in check (L3)
+//! - repetitions, the fifty-move rule, and insufficient material are draws (L6)
+//! - mate scores count plies, so shorter mates score higher (L5)
+//! - a bounded, key-verified transposition table supplies the move searched first (L2, L10)
+//! - killers are indexed by ply; history uses bonus/malus with gravity and is aged (L8, L11)
+//! - null-move pruning has a zugzwang guard and an exact key (L1, L4)
+//! - the clock is checked inside the search (L12); all state lives in [`Searcher`] (L15)
 
 use std::fmt;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use shakmaty::Move;
+use shakmaty::{Color, Move, Position as _, Role};
 
 use crate::eval::evaluate;
 use crate::position::Position;
+use crate::time::{self, TimeBudget};
+use crate::tt::{Bound, TranspositionTable, pack_move};
 
 /// Maximum search depth in plies.
 pub const MAX_PLY: usize = 128;
@@ -24,8 +31,18 @@ pub const MATE_BOUND: i32 = MATE - MAX_PLY as i32;
 /// Larger than any reachable score.
 pub const INFINITY: i32 = MATE + 1;
 
-/// How often (in nodes) the clock is checked.
-const TIME_CHECK_INTERVAL: u64 = 2048;
+/// How often (in nodes) the clock and stop flag are checked.
+const TIME_CHECK_INTERVAL: u64 = 1024;
+/// Null-move depth reduction.
+const NULL_MOVE_REDUCTION: u32 = 2;
+/// History scores stay within ±MAX_HISTORY.
+const MAX_HISTORY: i32 = 16_384;
+
+// Move ordering tiers.
+const ORDER_TT_MOVE: i32 = 3_000_000;
+const ORDER_CAPTURE: i32 = 2_000_000;
+const ORDER_KILLER_1: i32 = 1_000_000;
+const ORDER_KILLER_2: i32 = 999_000;
 
 /// A score as reported to the outside world.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -60,22 +77,39 @@ impl fmt::Display for Score {
     }
 }
 
-/// When to stop searching. `None` means unlimited; with every limit `None`, the
-/// search runs to [`MAX_PLY`] or until the stop flag is set.
+/// The side to move's clock.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Clock {
+    pub remaining: Duration,
+    pub increment: Duration,
+    /// Moves until the next time control, if the GUI says.
+    pub moves_to_go: Option<u32>,
+}
+
+/// When to stop searching. With no limits at all the search runs until
+/// [`MAX_PLY`] or until the stop flag is set (UCI `go infinite`).
 #[derive(Debug, Clone, Default)]
 pub struct Limits {
     pub depth: Option<u32>,
     pub nodes: Option<u64>,
+    /// Fixed think time for this move.
     pub movetime: Option<Duration>,
+    /// Clock-based time management.
+    pub clock: Option<Clock>,
+    /// Safety margin subtracted from every time budget (GUI/network lag).
+    pub move_overhead: Duration,
 }
 
 /// Reported after every completed iteration.
 #[derive(Debug, Clone)]
 pub struct IterationInfo {
     pub depth: u32,
+    pub seldepth: u32,
     pub score: Score,
     pub nodes: u64,
     pub elapsed: Duration,
+    /// Permille of the transposition table in use.
+    pub hashfull: u32,
     pub pv: Vec<Move>,
 }
 
@@ -92,9 +126,18 @@ pub struct SearchResult {
 
 pub struct Searcher {
     stop: Arc<AtomicBool>,
+    tt: TranspositionTable,
+    killers: [[Option<Move>; 2]; MAX_PLY + 1],
+    /// `history[color][from][to]`.
+    history: Box<[[[i32; 64]; 64]; 2]>,
+
+    // Per-search state.
     limits: Limits,
+    budget: TimeBudget,
     start: Instant,
     nodes: u64,
+    seldepth: usize,
+    depth: u32,
     aborted: bool,
     /// Triangular PV table: `pv[ply]` is the best line found from `ply`.
     pv: Vec<Vec<Move>>,
@@ -110,39 +153,68 @@ impl Default for Searcher {
 
 impl Searcher {
     pub fn new() -> Self {
+        Self::with_hash(TranspositionTable::DEFAULT_MB)
+    }
+
+    /// A searcher whose transposition table uses about `mb` megabytes.
+    pub fn with_hash(mb: usize) -> Self {
         Self {
             stop: Arc::new(AtomicBool::new(false)),
+            tt: TranspositionTable::new(mb),
+            killers: [[None; 2]; MAX_PLY + 1],
+            history: Box::new([[[0; 64]; 64]; 2]),
             limits: Limits::default(),
+            budget: TimeBudget::default(),
             start: Instant::now(),
             nodes: 0,
+            seldepth: 0,
+            depth: 0,
             aborted: false,
             pv: (0..=MAX_PLY).map(|_| Vec::with_capacity(MAX_PLY)).collect(),
             root_best: None,
         }
     }
 
+    /// Resizes (and clears) the transposition table.
+    pub fn set_hash(&mut self, mb: usize) {
+        self.tt = TranspositionTable::new(mb);
+    }
+
+    /// Forgets everything learned so far (UCI `ucinewgame`).
+    pub fn clear(&mut self) {
+        self.tt.clear();
+        self.killers = [[None; 2]; MAX_PLY + 1];
+        *self.history = [[[0; 64]; 64]; 2];
+    }
+
     /// A handle that stops a running search when set to `true` from another thread.
-    /// The flag is cleared when a new search starts.
+    /// The search never clears it: reset it to `false` before starting a search.
     pub fn stop_handle(&self) -> Arc<AtomicBool> {
         Arc::clone(&self.stop)
     }
 
     /// Searches `pos` by iterative deepening until a limit is hit. `on_iteration` is
     /// called after each completed depth. If a limit cuts an iteration short, its
-    /// partial result is discarded and the last completed iteration is returned
-    /// (falling back to the first legal move if even depth 1 did not finish).
+    /// partial result is discarded and the last completed iteration is returned.
+    /// Depth 1 always completes (time limits and the stop flag apply from depth 2),
+    /// so a move is always available.
     pub fn search(
         &mut self,
         pos: &mut Position,
         limits: Limits,
         mut on_iteration: impl FnMut(&IterationInfo),
     ) -> SearchResult {
-        self.stop.store(false, Ordering::Relaxed);
         self.start = Instant::now();
+        self.budget = time::budget(&limits);
         self.limits = limits;
         self.nodes = 0;
         self.aborted = false;
         self.root_best = None;
+        self.tt.new_search();
+        self.killers = [[None; 2]; MAX_PLY + 1];
+        for h in self.history.iter_mut().flatten().flatten() {
+            *h /= 2;
+        }
 
         let root_moves = pos.legal_moves();
         if root_moves.is_empty() {
@@ -168,16 +240,25 @@ impl Searcher {
             nodes: 0,
             pv: Vec::new(),
         };
+        let mut stable_iterations = 0;
 
         for depth in 1..=max_depth {
-            let score = self.negamax(pos, depth, 0, -INFINITY, INFINITY);
+            self.depth = depth;
+            self.seldepth = 0;
+            let score = self.negamax(pos, depth, 0, -INFINITY, INFINITY, false);
             if self.aborted {
                 break;
             }
             let pv = self.pv[0].clone();
-            self.root_best = pv.first().copied();
+            let best = pv.first().copied();
+            if best == self.root_best {
+                stable_iterations += 1;
+            } else {
+                stable_iterations = 0;
+            }
+            self.root_best = best;
             result = SearchResult {
-                best_move: self.root_best,
+                best_move: best,
                 score: Score::from_internal(score),
                 depth,
                 nodes: self.nodes,
@@ -185,18 +266,51 @@ impl Searcher {
             };
             on_iteration(&IterationInfo {
                 depth,
+                seldepth: self.seldepth as u32,
                 score: result.score,
                 nodes: self.nodes,
                 elapsed: self.start.elapsed(),
+                hashfull: self.tt.hashfull(),
                 pv,
             });
-            // Without pruning, a mate found within the searched depth is proven.
-            if score.abs() >= MATE_BOUND && MATE - score.abs() <= depth as i32 {
+
+            if self.should_stop_iterating(depth, score, root_moves.len(), stable_iterations) {
                 break;
             }
         }
         result.nodes = self.nodes;
         result
+    }
+
+    fn should_stop_iterating(
+        &self,
+        depth: u32,
+        score: i32,
+        root_moves: usize,
+        stable_iterations: u32,
+    ) -> bool {
+        let timed = self.budget.soft.is_some() || self.budget.hard.is_some();
+        // A forced move needs no thought when playing on a clock.
+        if timed && root_moves == 1 {
+            return true;
+        }
+        // A mate well inside the searched depth will not change.
+        if score.abs() >= MATE_BOUND && (MATE - score.abs()) * 2 < depth as i32 {
+            return true;
+        }
+        let elapsed = self.start.elapsed();
+        if self.budget.hard.is_some_and(|hard| elapsed >= hard) {
+            return true;
+        }
+        // Spend more while the best move keeps changing, less once it settles.
+        self.budget.soft.is_some_and(|soft| {
+            let scale = match stable_iterations {
+                0 => 1.5,
+                1..=3 => 1.0,
+                _ => 0.6,
+            };
+            elapsed >= soft.mul_f64(scale)
+        })
     }
 
     fn negamax(
@@ -206,37 +320,169 @@ impl Searcher {
         ply: usize,
         mut alpha: i32,
         beta: i32,
+        allow_null: bool,
     ) -> i32 {
         self.pv[ply].clear();
         self.nodes += 1;
-        if self.out_of_budget() {
-            self.aborted = true;
+        self.seldepth = self.seldepth.max(ply);
+        if self.check_abort() {
             return 0;
         }
 
+        if ply > 0 && (pos.is_repetition() || pos.chess().is_insufficient_material()) {
+            return 0;
+        }
+        let in_check = pos.is_check();
         let mut moves = pos.legal_moves();
         if moves.is_empty() {
-            return if pos.is_check() {
-                -MATE + ply as i32
-            } else {
-                0
-            };
+            return if in_check { -MATE + ply as i32 } else { 0 };
         }
-        if depth == 0 || ply >= MAX_PLY - 1 {
+        if ply > 0 && pos.chess().halfmoves() >= 100 {
+            return 0;
+        }
+        if ply >= MAX_PLY - 1 {
             return evaluate(pos.chess());
         }
 
-        if ply == 0
-            && let Some(best) = self.root_best
-            && let Some(i) = moves.iter().position(|&m| m == best)
+        // Check extension: never stop the search while in check (L3).
+        let depth = if in_check { depth + 1 } else { depth };
+        if depth == 0 {
+            return self.qsearch(pos, ply, alpha, beta);
+        }
+
+        let key = pos.key();
+        let mut tt_move = None;
+        if let Some(hit) = self.tt.probe(key, ply) {
+            tt_move = hit.packed_move;
+            if ply > 0 && hit.depth >= depth {
+                let cutoff = match hit.bound {
+                    Bound::Exact => true,
+                    Bound::Lower => hit.score >= beta,
+                    Bound::Upper => hit.score <= alpha,
+                };
+                if cutoff {
+                    return hit.score;
+                }
+            }
+        }
+        if ply == 0 {
+            tt_move = self.root_best.map(pack_move).or(tt_move);
+        }
+
+        if allow_null
+            && !in_check
+            && depth > NULL_MOVE_REDUCTION
+            && beta.abs() < MATE_BOUND
+            && pos.has_non_pawn_material(pos.turn())
+            && evaluate(pos.chess()) >= beta
         {
-            moves.swap(0, i);
+            pos.play_null();
+            let score = -self.negamax(
+                pos,
+                depth - 1 - NULL_MOVE_REDUCTION,
+                ply + 1,
+                -beta,
+                -beta + 1,
+                false,
+            );
+            pos.undo();
+            if self.aborted {
+                return 0;
+            }
+            if score >= beta {
+                return if score >= MATE_BOUND { beta } else { score };
+            }
+        }
+
+        let turn = pos.turn();
+        let mut scores = [0i32; 256];
+        for (i, &m) in moves.iter().enumerate() {
+            scores[i] = self.order_score(m, tt_move, ply, turn);
+        }
+
+        let alpha_orig = alpha;
+        let mut best = -INFINITY;
+        let mut best_move = None;
+        let mut quiets_tried = shakmaty::MoveList::new();
+        for i in 0..moves.len() {
+            pick_next(&mut moves, &mut scores, i);
+            let m = moves[i];
+            pos.play(m);
+            let score = -self.negamax(pos, depth - 1, ply + 1, -beta, -alpha, true);
+            pos.undo();
+            if self.aborted {
+                return 0;
+            }
+            if score > best {
+                best = score;
+                best_move = Some(m);
+                if score > alpha {
+                    alpha = score;
+                    self.update_pv(ply, m);
+                    if alpha >= beta {
+                        if is_quiet(m) {
+                            self.reward_quiet(m, &quiets_tried, ply, depth, turn);
+                        }
+                        break;
+                    }
+                }
+            }
+            if is_quiet(m) {
+                quiets_tried.push(m);
+            }
+        }
+
+        let bound = if best >= beta {
+            Bound::Lower
+        } else if best > alpha_orig {
+            Bound::Exact
+        } else {
+            Bound::Upper
+        };
+        self.tt.store(key, depth, best, ply, bound, best_move);
+        best
+    }
+
+    /// Quiescence search: resolve captures (and queen promotions) so the static
+    /// evaluation is only taken in quiet positions. In check, all evasions are
+    /// searched and there is no stand-pat.
+    fn qsearch(&mut self, pos: &mut Position, ply: usize, mut alpha: i32, beta: i32) -> i32 {
+        self.pv[ply].clear();
+        self.nodes += 1;
+        self.seldepth = self.seldepth.max(ply);
+        if self.check_abort() {
+            return 0;
+        }
+
+        let in_check = pos.is_check();
+        let mut moves = pos.legal_moves();
+        if moves.is_empty() {
+            return if in_check { -MATE + ply as i32 } else { 0 };
+        }
+        if ply >= MAX_PLY - 1 {
+            return evaluate(pos.chess());
         }
 
         let mut best = -INFINITY;
-        for &m in moves.iter() {
+        if !in_check {
+            let stand_pat = evaluate(pos.chess());
+            if stand_pat >= beta {
+                return stand_pat;
+            }
+            alpha = alpha.max(stand_pat);
+            best = stand_pat;
+            moves.retain(|m| m.is_capture() || m.promotion() == Some(Role::Queen));
+        }
+
+        let mut scores = [0i32; 256];
+        for (i, &m) in moves.iter().enumerate() {
+            scores[i] = mvv_lva(m);
+        }
+        for i in 0..moves.len() {
+            pick_next(&mut moves, &mut scores, i);
+            let m = moves[i];
             pos.play(m);
-            let score = -self.negamax(pos, depth - 1, ply + 1, -beta, -alpha);
+            let score = -self.qsearch(pos, ply + 1, -beta, -alpha);
             pos.undo();
             if self.aborted {
                 return 0;
@@ -245,7 +491,6 @@ impl Searcher {
                 best = score;
                 if score > alpha {
                     alpha = score;
-                    self.update_pv(ply, m);
                     if alpha >= beta {
                         break;
                     }
@@ -253,6 +498,44 @@ impl Searcher {
             }
         }
         best
+    }
+
+    fn order_score(&self, m: Move, tt_move: Option<u16>, ply: usize, turn: Color) -> i32 {
+        if tt_move == Some(pack_move(m)) {
+            ORDER_TT_MOVE
+        } else if !is_quiet(m) {
+            ORDER_CAPTURE + mvv_lva(m)
+        } else if self.killers[ply][0] == Some(m) {
+            ORDER_KILLER_1
+        } else if self.killers[ply][1] == Some(m) {
+            ORDER_KILLER_2
+        } else {
+            *self.history_entry(m, turn)
+        }
+    }
+
+    fn history_entry(&self, m: Move, turn: Color) -> &i32 {
+        let from = m.from().map_or(0, |sq| sq as usize);
+        &self.history[turn as usize][from][m.to() as usize]
+    }
+
+    /// A quiet move caused a beta cutoff: make it a killer and raise its history;
+    /// lower the history of the quiet moves tried before it.
+    fn reward_quiet(&mut self, m: Move, tried: &[Move], ply: usize, depth: u32, turn: Color) {
+        if self.killers[ply][0] != Some(m) {
+            self.killers[ply][1] = self.killers[ply][0];
+            self.killers[ply][0] = Some(m);
+        }
+        let bonus = (depth * depth).min(1200) as i32;
+        let mut update = |m: Move, bonus: i32| {
+            let from = m.from().map_or(0, |sq| sq as usize);
+            let h = &mut self.history[turn as usize][from][m.to() as usize];
+            *h += bonus - *h * bonus.abs() / MAX_HISTORY;
+        };
+        update(m, bonus);
+        for &q in tried {
+            update(q, -bonus);
+        }
     }
 
     fn update_pv(&mut self, ply: usize, m: Move) {
@@ -263,15 +546,39 @@ impl Searcher {
         line.extend_from_slice(&tail[0]);
     }
 
-    fn out_of_budget(&self) -> bool {
-        if self.limits.nodes.is_some_and(|n| self.nodes > n) {
+    fn check_abort(&mut self) -> bool {
+        if self.aborted {
             return true;
         }
-        self.nodes.is_multiple_of(TIME_CHECK_INTERVAL)
-            && (self.stop.load(Ordering::Relaxed)
+        if self.limits.nodes.is_some_and(|n| self.nodes > n) {
+            self.aborted = true;
+        } else if self.depth > 1 && self.nodes.is_multiple_of(TIME_CHECK_INTERVAL) {
+            self.aborted = self.stop.load(Ordering::Relaxed)
                 || self
-                    .limits
-                    .movetime
-                    .is_some_and(|t| self.start.elapsed() >= t))
+                    .budget
+                    .hard
+                    .is_some_and(|hard| self.start.elapsed() >= hard);
+        }
+        self.aborted
     }
+}
+
+fn is_quiet(m: Move) -> bool {
+    !m.is_capture() && !m.is_promotion()
+}
+
+/// Most valuable victim, least valuable attacker; queen promotions count as
+/// capturing a queen.
+fn mvv_lva(m: Move) -> i32 {
+    const VALUE: [i32; 7] = [0, 100, 300, 300, 500, 900, 0];
+    let victim = m.capture().map_or(0, |r| VALUE[r as usize]);
+    let promotion = m.promotion().map_or(0, |r| VALUE[r as usize]);
+    (victim + promotion) * 8 - m.role() as i32
+}
+
+/// Selection sort step: move the best-scored remaining move to index `i`.
+fn pick_next(moves: &mut [Move], scores: &mut [i32; 256], i: usize) {
+    let best = (i..moves.len()).max_by_key(|&j| scores[j]).unwrap_or(i);
+    moves.swap(i, best);
+    scores.swap(i, best);
 }

@@ -10,6 +10,7 @@ repository = "https://github.com/anhnd1/IAI-chess-AI"
 
 [workspace.dependencies]
 andy-engine = { path = "crates/engine" }
+andy-uci = { path = "crates/uci" }
 
 [workspace.lints.rust]
 unsafe_code = "deny"

@@ -100,17 +100,17 @@
 - [x] B1 **Position wrapper** around `shakmaty::Chess`: make/unmake via a stack, a Zobrist64 key per ply, and the history of keys for repetition detection.
 - [x] B2 **Game termination**: checkmate, stalemate, insufficient material, threefold and fivefold repetition, the 50- and 75-move rules. Timeout and resignation are added by the app. Threefold and 50-move draws are adjudicated automatically.
 - [x] B3 **Perft**: `andy perft <depth> [fen]` plus `divide`. Test against the standard chessprogramming.org positions (start position, Kiwipete, positions 3–6). Shallow depths run in CI; deep ones are `#[ignore]` tests.
-- [ ] B4 **Polyglot book with variety**:
+- [x] B4 **Polyglot book with variety**:
   - Reader: 16-byte big-endian entries with binary search. Verify shakmaty's Zobrist against the Polyglot spec (start position key `463b96181691fc9c`).
   - The weights favor e4/d4 heavily (start-position weights are roughly 32k, 32k, 9k, 6.5k, 0.5k, …), so plain weighted-random picks give little variety.
   - Selection modes: `best`, `weighted`, and `varied`. `varied` (the default) flattens the weights by `weight^(1 − variety)` and drops moves below a minimum share of the top weight, so the engine doesn't play junk book moves.
   - Expose `BookVariety` (0–100) and `BookMaxPly` as UCI options. Seed the RNG via the `Seed` option for reproducibility.
-- [ ] B5 **UCI**:
+- [x] B5 **UCI**:
   - Commands: `uci`, `isready`, `ucinewgame`, `position startpos|fen … moves …`, `go` (`wtime btime winc binc movestogo depth nodes movetime infinite ponder`), `stop`, `ponderhit`, `setoption`, `quit`.
   - Output: `info depth seldepth score cp|mate nodes nps time hashfull pv`.
   - The search runs on its own thread with an atomic stop flag.
   - Options: `Hash`, `Move Overhead`, `OwnBook`, `BookFile`, `BookVariety`, `BookMaxPly`, `Seed`.
-- [ ] B6 **Bench**: `andy bench` (fixed positions, fixed depth, prints nodes + nps).
+- [x] B6 **Bench**: `andy bench [depth]` (12 positions, default depth 7, ~3 s; prints nodes + nps). Also `andy book <file> [fen]` to inspect a book.
 - [ ] B7 **Legacy UCI shim** (optional): `tools/legacy_uci_shim.py` serves the v0.0 engine over UCI from a `git worktree` of the `legacy` branch. This lets us check that Andy actually beats the old engine.
 
 ### Phase C — Port the search, fixing bugs along the way
@@ -119,17 +119,17 @@ Port in small steps. Each step needs green tests, and each fixed `L`-defect gets
 
 - [x] C1 **Evaluation**: one canonical set of PSTs, laid out as seen from White (rank 8 first); White indexes `sq ^ 56` and Black `sq`. Scores are side-to-move relative integer centipawns. Tapered eval by game phase (N=1, B=1, R=2, Q=4, max 24) with linear MG↔EG interpolation. Start from the legacy table values. Test: `eval(p) == eval(mirror(p))`. *Fixes L7, L17.*
 - [x] C2 **Negamax alpha-beta (fail-soft) + iterative deepening**. The root is ply 0, so depth is reported honestly. Triangular PV table. All state lives in a `Searcher` struct. *Fixes L15.*
-- [ ] C3 **Mate and draw scoring**: `MATE - ply` scores and `Score::Mate(n)` (done in C2). Remaining: UCI `score mate N` output (B5). Repetition (in the search path or the game history), the 50-move rule, and insufficient material are draws inside the search. *Fixes L5, L6.*
-- [ ] C4 **Quiescence**: captures plus queen promotions, ordered by MVV-LVA. When in check, search all evasions and don't stand pat. *Fixes L9.*
-- [ ] C5 **Check extension**: +1 ply when in check. *Fixes L3.*
-- [ ] C6 **Transposition table**: fixed size (`Hash` MB). Each entry holds verification bits, move, score (mate-normalized), depth, bound, and age. Replacement is depth-preferred with aging. Cutoffs only at non-PV nodes. Keys come from shakmaty (castling and en passant included). *Fixes L1, L2, L10.*
-- [ ] C7 **Move ordering**: TT move → MVV-LVA captures → promotions → two killers per **ply** → history (bonus/malus, clamped, aged per search). *Fixes L8, L11.*
-- [ ] C8 **Null-move pruning**: not in check, not twice in a row, only when the side to move has non-pawn material and the static eval is ≥ beta. R=2. *Fixes L4.*
-- [ ] C9 **Search control and time management**: a `Limits` struct (depth / nodes / movetime / clock / infinite / ponder). The clock is polled every ~2k nodes. Hard limit: abort and fall back to the last completed iteration's move. Soft limit: don't start an iteration that won't finish. `Move Overhead` is subtracted. *Fixes L12.*
-  - **Timed policy**: start with `base = remaining/30 + 0.75·inc`, soft ≈ base, hard ≈ min(4·base, 0.3·remaining). Move instantly when there's one legal move or a book move. Spend more when the best move keeps changing or the score drops, less when it's stable.
-  - **Endless policy**: `movetime` = the user's think-time setting (2 / 5 / 10 / 30 / 60 s, or "until Move now"), with an optional depth cap. Stretch goal: pondering on the human's time.
-- [ ] C10 **Book integration** using the B4 modes (default `varied`), with no sleeping.
-- [ ] C11 **Validation**: mate-in-N positions solved with the correct `score mate N`. A sanity match against v0.0 via the shim, if B7 exists. Short self-play games with no illegal moves and no time losses.
+- [x] C3 **Mate and draw scoring**: `MATE - ply` scores, UCI `score mate N`. Repetition (in the search path or the game history), the 50-move rule, and insufficient material are draws inside the search. *Fixes L5, L6.*
+- [x] C4 **Quiescence**: captures plus queen promotions, ordered by MVV-LVA. When in check, search all evasions and don't stand pat. *Fixes L9.*
+- [x] C5 **Check extension**: +1 ply when in check. *Fixes L3.*
+- [x] C6 **Transposition table**: fixed size (`Hash` MB). Each entry holds verification bits, move, score (mate-normalized), depth, bound, and age. Replacement is depth-preferred with aging. Cutoffs at every node except the root (there is no PV/non-PV distinction until PVS in v1.3). Keys come from shakmaty (castling and en passant included). *Fixes L1, L2, L10.*
+- [x] C7 **Move ordering**: TT move → MVV-LVA captures → promotions → two killers per **ply** → history (bonus/malus, clamped, aged per search). *Fixes L8, L11.*
+- [x] C8 **Null-move pruning**: not in check, not twice in a row, only when the side to move has non-pawn material and the static eval is ≥ beta. R=2. *Fixes L4.*
+- [x] C9 **Search control and time management**: a `Limits` struct (depth / nodes / movetime / clock / infinite / ponder). The clock is polled every 1024 nodes; depth 1 always completes. Hard limit: abort and fall back to the last completed iteration's move. Soft limit: don't start an iteration that won't finish. `Move Overhead` is subtracted. *Fixes L12.*
+  - **Timed policy**: `base = available/movestogo(25) + 0.75·inc`, soft = base, hard = min(3·base, 0.75·available). Move instantly when there's one legal move or a book move. Spend more when the best move keeps changing or the score drops, less when it's stable.
+  - **Endless policy**: `movetime` = the user's think-time setting (2 / 5 / 10 / 30 / 60 s, or "until Move now"), with an optional depth cap. Stretch goal (not done yet): pondering on the human's time.
+- [x] C10 **Book integration** using the B4 modes (default `varied`), with no sleeping.
+- [x] C11 **Validation**: mate-in-N positions solved with the correct `score mate N`; `tools/selfplay.py` (python-chess) plays Andy vs Andy under real clocks: 10 games at 5 s + 0.05 s, 0 illegal moves / crashes / time losses. The v0.0 match waits for B7.
 
 ### Phase D — The app (playable v0.5)
 
@@ -198,7 +198,7 @@ andy processes: [player engine(s)] + [analysis engine for the eval bar]
 - [ ] H3 Pondering, if it wasn't done in v0.5.
 - [ ] H4 Robustness under rapid `position` / `go infinite` / `stop` churn.
 
-### I. Online: Lichess BOT (self-hosted engine, Lichess's UI)
+### I. Online: Lichess BOT (side quest, do later; self-hosted engine, Lichess's UI)
 
 Players use Lichess's own website. We host only the `andy` + lichess-bot process, which needs outbound connections only (no server, domain, or open ports). The bot can go live any time after Phase C, since it doesn't depend on our app.
 

@@ -26,6 +26,12 @@ cargo test --workspace                                  # all tests (fast perft 
 cargo test -p andy-engine --test perft divide_sums      # a single test by name filter
 cargo test --release -p andy-engine --test perft -- --ignored   # full perft suite (~3 s)
 cargo clippy --workspace --all-targets -- -D warnings   # CI runs fmt --check, clippy, test
+cargo run --release -p andy                             # UCI mode (what chess GUIs launch)
+cargo run --release -p andy -- bench                    # node count + nps; node count changes = behavior changed
 cargo run --release -p andy -- search 6 [fen]           # print each iteration + bestmove
 cargo run --release -p andy -- perft 5 [fen]            # also: divide
+cargo run --release -p andy -- book assets/books/final-book.bin [fen]
+python tools/selfplay.py --engine target/release/andy.exe --games 10 --tc 5+0.05   # needs `pip install chess`
 ```
+
+The search's `stop` flag is never cleared by `Searcher::search`; callers reset it before starting a search (see `crates/cli/src/uci.rs`).

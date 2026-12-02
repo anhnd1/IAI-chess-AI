@@ -127,6 +127,29 @@ fn fifty_move_rule_but_mate_takes_precedence() {
     );
 }
 
+/// Catches L1: the legacy null-move key dropped the piece on a1.
+#[test]
+fn null_move_key_is_exact() {
+    let mut pos = Position::startpos();
+    pos.play_uci("e2e4").unwrap();
+    let before = pos.key();
+    pos.play_null();
+    assert_eq!(pos.turn(), Color::White);
+    assert_eq!(pos.key(), Position::from_fen(&pos.fen()).unwrap().key());
+    assert!(pos.undo());
+    assert_eq!(pos.key(), before);
+}
+
+/// The null-move zugzwang guard (L4) relies on this.
+#[test]
+fn non_pawn_material() {
+    let pos = Position::from_fen("8/5k2/3p4/1p1Pp2p/pP2Pp1P/P4P1K/8/8 w - - 0 1").unwrap();
+    assert!(!pos.has_non_pawn_material(Color::White));
+    let pos = Position::from_fen("8/5k2/8/8/8/8/8/4K1N1 w - - 0 1").unwrap();
+    assert!(pos.has_non_pawn_material(Color::White));
+    assert!(!pos.has_non_pawn_material(Color::Black));
+}
+
 #[test]
 fn ongoing_game_has_no_result() {
     assert_eq!(Position::startpos().game_end(), None);

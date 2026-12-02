@@ -6,7 +6,9 @@ use std::fmt;
 use shakmaty::fen::Fen;
 use shakmaty::uci::UciMove;
 use shakmaty::zobrist::Zobrist64;
-use shakmaty::{CastlingMode, Chess, Color, EnPassantMode, Move, MoveList, Position as _};
+use shakmaty::{
+    CastlingMode, Chess, Color, EnPassantMode, FromSetup, Move, MoveList, Position as _,
+};
 
 /// Why a game ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -146,6 +148,35 @@ impl Position {
             .map_err(|e| PositionError(format!("illegal move `{uci}`: {e}")))?;
         self.play(m);
         Ok(m)
+    }
+
+    /// Passes the turn (a null move) for null-move pruning. Must not be called while
+    /// in check. The key is recomputed from scratch, which keeps it exact (the legacy
+    /// incremental null-move key was corrupt: L1). The halfmove clock is reset so
+    /// repetition detection never looks across a null move.
+    pub fn play_null(&mut self) {
+        let mut setup = self.chess().to_setup(EnPassantMode::Legal);
+        setup.swap_turn();
+        setup.halfmoves = 0;
+        let next = Chess::from_setup(setup, CastlingMode::Standard)
+            .expect("null move is only played when not in check");
+        let key = hash(&next);
+        self.stack.push(next);
+        self.keys.push(key);
+    }
+
+    /// Whether `color` has any piece besides pawns and the king. Null-move pruning
+    /// is unsound without it (zugzwang in pawn endings: L4).
+    pub fn has_non_pawn_material(&self, color: Color) -> bool {
+        let board = self.chess().board();
+        let pieces = board.knights() | board.bishops() | board.rooks() | board.queens();
+        (pieces & board.by_color(color)).any()
+    }
+
+    /// Plies since the start of the game, derived from the fullmove number.
+    pub fn game_ply(&self) -> u32 {
+        let chess = self.chess();
+        (chess.fullmoves().get() - 1) * 2 + u32::from(chess.turn() == Color::Black)
     }
 
     /// Takes back the last move. Returns `false` (and does nothing) at the root.
