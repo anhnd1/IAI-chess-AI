@@ -53,4 +53,5 @@ python main.py                           # from this folder; asset paths are CWD
 | L13 | Slow: ~8.9k evals/s, ~4 s to reach depth 4 in a middlegame. `outcome()`, `score()`, and `piece_map()` are called redundantly at every node. | whole search |
 | L14 | No UCI and no test or measurement harness, so strength changes can't be verified. | — |
 | L15 | Global mutable state (TT, killers, history never reset). Zobrist keys are random per run, so results aren't reproducible. The import-time test search. | `Computer_Move.py:12-13, 61-65, 279-285` |
+| L17 | **White PSTs have ranks 4 and 5 unswapped** (verified, found while porting). The `W*` tables were made by flipping the `B*` tables, but 11 of 12 skipped the middle-row swap (all except pawn MG). Every White piece on rank 4/5 got Black's rank-4/5 value, so the eval wasn't color-symmetric. The `B*` tables are correct, and the port uses them. | `heuristic.py` `W*_MG/EG` |
 | L16 | GUI: the engine blocks the event loop. Pixel layout is hard-coded. Glyph mapping is inverted. | `main.py:56-60`, `GUI/Board.py` |

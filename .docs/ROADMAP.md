@@ -1,6 +1,6 @@
 # Andy — Roadmap
 
-**Andy** is a chess engine and desktop app, rewritten in Rust from the original Python project (v0.0). This file is the single source of truth for what gets built and in what order. Tick the boxes as tasks land. Defect IDs `L1`…`L16` refer to [legacy-v0.0.md](legacy-v0.0.md).
+**Andy** is a chess engine and desktop app, rewritten in Rust from the original Python project (v0.0). This file is the single source of truth for what gets built and in what order. Tick the boxes as tasks land. Defect IDs `L1`…`L17` refer to [legacy-v0.0.md](legacy-v0.0.md).
 
 ## Versions at a glance
 
@@ -97,8 +97,8 @@
 
 ### Phase B — Environment (rules, protocol, tooling)
 
-- [ ] B1 **Position wrapper** around `shakmaty::Chess`: make/unmake via a stack, a Zobrist64 key per ply, and the history of keys for repetition detection.
-- [ ] B2 **Game termination**: checkmate, stalemate, insufficient material, threefold and fivefold repetition, the 50- and 75-move rules. Timeout and resignation are added by the app. Threefold and 50-move draws are adjudicated automatically.
+- [x] B1 **Position wrapper** around `shakmaty::Chess`: make/unmake via a stack, a Zobrist64 key per ply, and the history of keys for repetition detection.
+- [x] B2 **Game termination**: checkmate, stalemate, insufficient material, threefold and fivefold repetition, the 50- and 75-move rules. Timeout and resignation are added by the app. Threefold and 50-move draws are adjudicated automatically.
 - [x] B3 **Perft**: `andy perft <depth> [fen]` plus `divide`. Test against the standard chessprogramming.org positions (start position, Kiwipete, positions 3–6). Shallow depths run in CI; deep ones are `#[ignore]` tests.
 - [ ] B4 **Polyglot book with variety**:
   - Reader: 16-byte big-endian entries with binary search. Verify shakmaty's Zobrist against the Polyglot spec (start position key `463b96181691fc9c`).
@@ -117,9 +117,9 @@
 
 Port in small steps. Each step needs green tests, and each fixed `L`-defect gets a test that would have caught it.
 
-- [ ] C1 **Evaluation**: one canonical set of PSTs (a1 = 0); black uses `sq ^ 56` mirroring. Scores are side-to-move relative integer centipawns. Tapered eval by game phase (N=1, B=1, R=2, Q=4, max 24) with linear MG↔EG interpolation. Start from the legacy table values. Test: `eval(p) == eval(mirror(p))`. *Fixes L7.*
-- [ ] C2 **Negamax alpha-beta (fail-soft) + iterative deepening**. The root is ply 0, so depth is reported honestly. Triangular PV table. All state lives in a `Searcher` struct. *Fixes L15.*
-- [ ] C3 **Mate and draw scoring**: `MATE - ply` scores and UCI `score mate N`. Repetition (in the search path or the game history), the 50-move rule, and insufficient material are draws inside the search. *Fixes L5, L6.*
+- [x] C1 **Evaluation**: one canonical set of PSTs, laid out as seen from White (rank 8 first); White indexes `sq ^ 56` and Black `sq`. Scores are side-to-move relative integer centipawns. Tapered eval by game phase (N=1, B=1, R=2, Q=4, max 24) with linear MG↔EG interpolation. Start from the legacy table values. Test: `eval(p) == eval(mirror(p))`. *Fixes L7, L17.*
+- [x] C2 **Negamax alpha-beta (fail-soft) + iterative deepening**. The root is ply 0, so depth is reported honestly. Triangular PV table. All state lives in a `Searcher` struct. *Fixes L15.*
+- [ ] C3 **Mate and draw scoring**: `MATE - ply` scores and `Score::Mate(n)` (done in C2). Remaining: UCI `score mate N` output (B5). Repetition (in the search path or the game history), the 50-move rule, and insufficient material are draws inside the search. *Fixes L5, L6.*
 - [ ] C4 **Quiescence**: captures plus queen promotions, ordered by MVV-LVA. When in check, search all evasions and don't stand pat. *Fixes L9.*
 - [ ] C5 **Check extension**: +1 ply when in check. *Fixes L3.*
 - [ ] C6 **Transposition table**: fixed size (`Hash` MB). Each entry holds verification bits, move, score (mate-normalized), depth, bound, and age. Replacement is depth-preferred with aging. Cutoffs only at non-PV nodes. Keys come from shakmaty (castling and en passant included). *Fixes L1, L2, L10.*

@@ -5,6 +5,9 @@
 - Restart as a Rust workspace (`andy-engine`, `andy-uci`, `andy`). The Python version is frozen on branch `legacy` / tag `v0.0`.
 - Chess rules via shakmaty, with perft verified against the standard suite.
 - `andy perft` / `andy divide` commands.
+- `Position`: game history, Polyglot-compatible Zobrist keys (castling and en passant included), threefold, 50-move, stalemate, insufficient material, and checkmate detection.
+- Evaluation: legacy piece-square tables with a smooth phase taper (fixes L7). Fixed the legacy White tables' rank 4/5 mix-up (L17).
+- Search: fail-soft alpha-beta with iterative deepening, PV, mate-distance scores, depth/node/time limits, stop flag. `andy search <depth> [fen]`.
 
 ## v0.0
 

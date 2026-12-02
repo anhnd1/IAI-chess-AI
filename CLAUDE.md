@@ -5,7 +5,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Orientation
 
 - **Andy** is a Rust chess engine plus desktop app. The plan is in [.docs/ROADMAP.md](.docs/ROADMAP.md). Find your task there before starting, and tick its box when it lands. If scope changes, edit the roadmap rather than drifting from it.
-- The old Python version (v0.0) is frozen on branch `legacy` (tag `v0.0`). Its analysis and defect list (`L1`…`L16`) are in [.docs/legacy-v0.0.md](.docs/legacy-v0.0.md). Read the relevant defects before porting search or eval code; view old files with `git show legacy:<path>`.
+- The old Python version (v0.0) is frozen on branch `legacy` (tag `v0.0`). Its analysis and defect list (`L1`…`L17`) are in [.docs/legacy-v0.0.md](.docs/legacy-v0.0.md). Read the relevant defects before porting search or eval code; view old files with `git show legacy:<path>`.
 
 ## Rules
 
@@ -26,5 +26,6 @@ cargo test --workspace                                  # all tests (fast perft 
 cargo test -p andy-engine --test perft divide_sums      # a single test by name filter
 cargo test --release -p andy-engine --test perft -- --ignored   # full perft suite (~3 s)
 cargo clippy --workspace --all-targets -- -D warnings   # CI runs fmt --check, clippy, test
+cargo run --release -p andy -- search 6 [fen]           # print each iteration + bestmove
 cargo run --release -p andy -- perft 5 [fen]            # also: divide
 ```
