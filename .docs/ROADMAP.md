@@ -85,7 +85,6 @@
   - [ ] MSVC Build Tools: skipped for now (C: space); see D3.
   - [x] Node LTS, portable at `D:\nodejs` (npm cache and global prefix also on D:).
   - [x] MinGW-w64 (WinLibs, msvcrt) at `D:\mingw64`: the GNU Rust toolchain needs its `dlltool`/`as` for `windows-sys`.
-- [ ] 0.3 Check the license and source of `final-book.bin` and record them in `assets/books/LICENSE.md`.
 
 ### Phase A — Fresh repository
 
@@ -112,7 +111,6 @@
   - The search runs on its own thread with an atomic stop flag.
   - Options: `Hash`, `Move Overhead`, `OwnBook`, `BookFile`, `BookVariety`, `BookMaxPly`, `Seed`.
 - [x] B6 **Bench**: `andy bench [depth]` (12 positions, default depth 7, ~3 s; prints nodes + nps). Also `andy book <file> [fen]` to inspect a book.
-- [ ] B7 **Legacy UCI shim** (optional): `tools/legacy_uci_shim.py` serves the v0.0 engine over UCI from a `git worktree` of the `legacy` branch. This lets us check that Andy actually beats the old engine.
 
 ### Phase C — Port the search, fixing bugs along the way
 
@@ -128,9 +126,10 @@ Port in small steps. Each step needs green tests, and each fixed `L`-defect gets
 - [x] C8 **Null-move pruning**: not in check, not twice in a row, only when the side to move has non-pawn material and the static eval is ≥ beta. R=2. *Fixes L4.*
 - [x] C9 **Search control and time management**: a `Limits` struct (depth / nodes / movetime / clock / infinite / ponder). The clock is polled every 1024 nodes; depth 1 always completes. Hard limit: abort and fall back to the last completed iteration's move. Soft limit: don't start an iteration that won't finish. `Move Overhead` is subtracted. *Fixes L12.*
   - **Timed policy**: `base = available/movestogo(25) + 0.75·inc`, soft = base, hard = min(3·base, 0.75·available). Move instantly when there's one legal move or a book move. Spend more when the best move keeps changing or the score drops, less when it's stable.
-  - **Endless policy**: `movetime` = the user's think-time setting (2 / 5 / 10 / 30 / 60 s, or "until Move now"), with an optional depth cap. Stretch goal (not done yet): pondering on the human's time.
+  - **Endless policy**: `movetime` = the user's think-time setting (2 / 5 / 10 / 30 / 60 s, or "until Move now"), with an optional depth cap. Pondering: see C12.
 - [x] C10 **Book integration** using the B4 modes (default `varied`), with no sleeping.
-- [x] C11 **Validation**: mate-in-N positions solved with the correct `score mate N`; `tools/selfplay.py` (python-chess) plays Andy vs Andy under real clocks: 10 games at 5 s + 0.05 s, 0 illegal moves / crashes / time losses. The v0.0 match waits for B7.
+- [x] C11 **Validation**: mate-in-N positions solved with the correct `score mate N`; `tools/selfplay.py` (python-chess) plays Andy vs Andy under real clocks: 10 games at 5 s + 0.05 s, 0 illegal moves / crashes / time losses.
+- [x] C12 **Pondering**: think on the opponent's time. Engine: `go ponder` searches the position after the expected reply with time limits on hold; `ponderhit` starts the clock from that moment and keeps the search; `stop` (a miss) ends it. App: when the human is to move, Andy ponders on its predicted reply; a matching human move sends `ponderhit`, any other move restarts the search. On by default vs a human; off for Andy vs Andy.
 
 ### Phase D — The app (playable v0.5)
 
@@ -151,7 +150,7 @@ andy processes: [White engine] [Black engine] + [analysis engine for the eval ba
 - [x] D7 **Eval bar**: a separate analysis `andy` process runs `go infinite` on each new position. It shows win probability (Lichess-style logistic of cp), `M3` for mates, and the numeric score, from the perspective of the bottom side. It has a toggle and is off by default in timed games vs Andy, where it would steal CPU from the playing engine. (Andy vs Andy also uses the analysis engine; showing the players' own scores instead is a possible refinement.)
 - [x] D8 **Move list and results**: a SAN list where clicking a move views that past position. A result banner with the reason. New game, resign, and takeback (off in timed games).
 - [x] D9 **Settings persistence**: the new-game form is remembered in the browser's localStorage.
-- [ ] D10 **Windows build**: a zip with `andy.exe`, `andy-app.exe`, the UI, and the book (or embed the UI into `andy-app`). The Tauri installer comes later.
+- [x] D10 **Windows build**: `tools/package.ps1` makes a self-contained zip (`andy.exe`, `andy-app.exe`, `ui/`, the book) that runs without Rust or Node; `play.cmd` builds and starts the app from the repo. The Tauri installer comes later.
 
 ### v0.5 exit criteria
 
@@ -196,8 +195,7 @@ andy processes: [White engine] [Black engine] + [analysis engine for the eval ba
 
 - [ ] H1 MultiPV, `hashfull`, `seldepth`, `currmove`.
 - [ ] H2 Strength limiting (for F2).
-- [ ] H3 Pondering, if it wasn't done in v0.5.
-- [ ] H4 Robustness under rapid `position` / `go infinite` / `stop` churn.
+- [ ] H3 Robustness under rapid `position` / `go infinite` / `stop` churn.
 
 ### I. Online: Lichess BOT (side quest, do later; self-hosted engine, Lichess's UI)
 

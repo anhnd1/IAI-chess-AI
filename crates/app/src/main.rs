@@ -1,7 +1,7 @@
 //! `andy-app`: plays chess against Andy in the browser.
 //!
-//! Runs a local web server (127.0.0.1 only) that serves the UI from `app/ui/dist`
-//! and talks to it over a WebSocket. Game logic, clocks, and the engines live here;
+//! Runs a local web server (127.0.0.1 only) that serves the UI (`ui/` next to the
+//! executable, else `app/ui/dist`) and talks to it over a WebSocket. Game logic, clocks, and the engines live here;
 //! the browser only draws. The `andy` engine binary must sit next to this one.
 //!
 //! Usage: andy-app [--port N] [--ui DIR] [--no-open]
@@ -82,9 +82,16 @@ async fn run() -> Result<(), String> {
             engine_path.display()
         ));
     }
-    let ui_dir = args
-        .ui
-        .unwrap_or_else(|| find_upwards(&exe_dir, "app/ui/dist"));
+    // A packaged build keeps the UI in `ui/` next to the executable; in the
+    // repository it is `app/ui/dist`.
+    let ui_dir = args.ui.unwrap_or_else(|| {
+        let packaged = exe_dir.join("ui");
+        if packaged.join("index.html").exists() {
+            packaged
+        } else {
+            find_upwards(&exe_dir, "app/ui/dist")
+        }
+    });
     if !ui_dir.join("index.html").exists() {
         return Err(format!(
             "UI not found at {} (build it with `npm run build` in app/ui)",

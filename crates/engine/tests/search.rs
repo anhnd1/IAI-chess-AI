@@ -228,6 +228,36 @@ fn forced_move_is_instant_on_a_clock() {
     assert!(start.elapsed() < Duration::from_millis(50));
 }
 
+/// While pondering, time limits are on hold; `ponderhit` starts the clock from then.
+#[test]
+fn pondering_holds_the_clock_until_ponderhit() {
+    let mut searcher = Searcher::new();
+    let ponder = searcher.ponder_handle();
+    ponder.store(true, Ordering::Relaxed);
+    let start = Instant::now();
+    let handle = std::thread::spawn(move || {
+        let mut pos = Position::from_fen(MIDDLEGAMES[2]).unwrap();
+        let limits = Limits {
+            movetime: Some(Duration::from_millis(100)),
+            ..Limits::default()
+        };
+        let r = searcher.search(&mut pos, limits, |_| {});
+        (r, Instant::now())
+    });
+    std::thread::sleep(Duration::from_millis(400));
+    assert!(!handle.is_finished(), "a 100 ms search must keep pondering");
+    let hit = Instant::now();
+    ponder.store(false, Ordering::Relaxed);
+    let (r, done) = handle.join().unwrap();
+    assert!(r.best_move.is_some());
+    assert!(
+        done - hit < Duration::from_millis(300),
+        "{:?} after ponderhit",
+        done - hit
+    );
+    assert!(done - start >= Duration::from_millis(400));
+}
+
 #[test]
 fn stop_flag_aborts_search() {
     let mut searcher = Searcher::new();

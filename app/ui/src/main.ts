@@ -34,6 +34,7 @@ const formNew = $<HTMLFormElement>('form-new');
 let game: GameView | null = null;
 let evalBarOn = false;
 let thinking: ColorName | null = null;
+let pondering = false;
 let canTakeback = false;
 let orientation: ColorName = 'white';
 /** Ply index being viewed, or null for the live position. */
@@ -283,7 +284,13 @@ function renderControls() {
   chkEval.checked = evalBarOn;
   evalEl.hidden = !evalBarOn;
   if (!thinking) thinkingEl.textContent = '';
-  statusEl.textContent = !game ? '' : game.result ? 'Game over' : thinking ? 'Andy is thinking…' : `${capitalize(game.turn)} to move`;
+  statusEl.textContent = !game
+    ? ''
+    : game.result
+      ? 'Game over'
+      : thinking
+        ? 'Andy is thinking…'
+        : `${capitalize(game.turn)} to move${pondering ? ' · Andy is pondering' : ''}`;
 }
 
 // ---------------------------------------------------------------- eval bar
@@ -348,6 +355,7 @@ function handle(msg: ServerMsg) {
       game = msg.game;
       evalBarOn = msg.eval_bar;
       thinking = msg.thinking;
+      pondering = msg.pondering;
       canTakeback = msg.can_takeback;
       clockStamp = performance.now();
       if (game && game.history.length !== previousPlies) viewPly = null;
@@ -436,6 +444,7 @@ function field(name: string): string {
 function syncDialog() {
   const mode = field('mode');
   $<HTMLFieldSetElement>('fs-side').hidden = mode !== 'engine';
+  $<HTMLLabelElement>('opt-ponder').hidden = mode !== 'engine';
   const timed = field('time') === 'timed';
   $<HTMLDivElement>('opt-timed').hidden = !timed;
   $<HTMLDivElement>('opt-endless').hidden = timed;
@@ -468,6 +477,7 @@ dlgNew.addEventListener('close', () => {
     white: mode === 'selfplay' || (mode === 'engine' && side === 'black') ? 'engine' : 'human',
     black: mode === 'selfplay' || (mode === 'engine' && side === 'white') ? 'engine' : 'human',
     time: { kind: 'endless', think_ms: Number(field('think')) },
+    ponder: mode === 'engine' && (formNew.elements.namedItem('ponder') as HTMLInputElement).checked,
   };
   if (field('time') === 'timed') {
     let minutes: number;

@@ -66,8 +66,10 @@ enum ServerMsg<'a> {
     State {
         game: Option<Box<GameView>>,
         eval_bar: bool,
-        /// Color of the engine currently thinking, if any.
+        /// Color of the engine currently thinking on its own move, if any.
         thinking: Option<&'static str>,
+        /// An engine is pondering on the human's time.
+        pondering: bool,
         can_takeback: bool,
     },
     /// Progress of the engine that is to move.
@@ -114,6 +116,10 @@ struct EngineSlot {
     wanted: Option<u64>,
     /// Side to move in the searched position (scores are relative to it).
     turn: Option<Color>,
+    /// The engine's predicted reply from its last `bestmove ... ponder <move>`.
+    predicted: Option<String>,
+    /// While pondering: the human move the current search assumes.
+    pondering_on: Option<String>,
 }
 
 impl EngineSlot {
@@ -201,7 +207,10 @@ impl Session {
                     return;
                 }
                 match game.play(&uci, now) {
-                    Ok(()) => self.after_position_change(now).await,
+                    Ok(()) => {
+                        self.resolve_ponder().await;
+                        self.after_position_change(now).await;
+                    }
                     Err(e) => {
                         self.error(&e);
                         self.broadcast_state();
@@ -248,6 +257,7 @@ impl Session {
                 for color in [Color::White, Color::Black] {
                     let slot = &mut self.slots[EngineId::player(color).index()];
                     if slot.wanted.is_some()
+                        && slot.pondering_on.is_none()
                         && let Some(p) = &mut slot.process
                     {
                         let _ = p.send("stop").await;
@@ -269,6 +279,8 @@ impl Session {
     async fn handle_engine(&mut self, id: EngineId, msg: EngineMessage, now: Instant) {
         let slot = &mut self.slots[id.index()];
         match msg {
+            // Pondering lines start from a predicted position; they are not shown.
+            EngineMessage::Info(_) if slot.pondering_on.is_some() => {}
             EngineMessage::Info(info) if slot.current() => {
                 let Some(turn) = slot.turn else { return };
                 let (Some(depth), Some(score)) = (info.depth, info.score) else {
@@ -289,12 +301,13 @@ impl Session {
                 };
                 self.send(&msg);
             }
-            EngineMessage::BestMove { best, .. } => {
+            EngineMessage::BestMove { best, ponder } => {
                 slot.finished += 1;
                 if id == EngineId::Analysis || slot.wanted != Some(slot.finished) {
                     return;
                 }
                 slot.wanted = None;
+                slot.predicted = ponder;
                 let Some(game) = &mut self.game else { return };
                 let played = best
                     .ok_or_else(|| "the engine returned no move".to_owned())
@@ -322,8 +335,85 @@ impl Session {
         }
         if engine_to_move {
             self.start_player_search().await;
+        } else {
+            self.start_ponder().await;
         }
         self.broadcast_state();
+    }
+
+    /// The `go` command for the side to move in `game`, optionally pondering.
+    fn go_command(game: &Game, ponder: bool) -> String {
+        let now = Instant::now();
+        let go = if ponder { "go ponder" } else { "go" };
+        match game.config().time {
+            TimeMode::Timed { .. } => {
+                let ms = |c| game.remaining(c, now).unwrap_or_default().as_millis();
+                let inc = game.increment().as_millis();
+                format!(
+                    "{go} wtime {} btime {} winc {inc} binc {inc}",
+                    ms(Color::White),
+                    ms(Color::Black)
+                )
+            }
+            TimeMode::Endless { think_ms: 0 } => format!("{go} infinite"),
+            TimeMode::Endless { think_ms } => format!("{go} movetime {think_ms}"),
+        }
+    }
+
+    /// With the human to move, let the engine think on its predicted reply.
+    async fn start_ponder(&mut self) {
+        let Some(game) = &self.game else { return };
+        let human = game.turn();
+        let engine = !human;
+        if !game.config().ponder
+            || game.player(human) != Player::Human
+            || game.player(engine) != Player::Engine
+        {
+            return;
+        }
+        let slot = &self.slots[EngineId::player(engine).index()];
+        let Some(predicted) = slot.predicted.clone() else {
+            return;
+        };
+        if slot.wanted.is_some() || game.position().clone().play_uci(&predicted).is_err() {
+            return;
+        }
+        let go = Self::go_command(game, true);
+        let Some(mut position) = self.position_command() else {
+            return;
+        };
+        position.push_str(if position.contains(" moves ") {
+            " "
+        } else {
+            " moves "
+        });
+        position.push_str(&predicted);
+        let slot = &mut self.slots[EngineId::player(engine).index()];
+        let Some(p) = &mut slot.process else { return };
+        let _ = p.send(&position).await;
+        let _ = p.send(&go).await;
+        slot.started += 1;
+        slot.wanted = Some(slot.started);
+        slot.turn = Some(engine);
+        slot.pondering_on = Some(predicted);
+    }
+
+    /// After a human move: a correct prediction turns the ponder search into the
+    /// real one (`ponderhit`); a wrong one is stopped and discarded.
+    async fn resolve_ponder(&mut self) {
+        let Some(game) = &self.game else { return };
+        let played = game.uci_position().1.last().cloned();
+        let slot = &mut self.slots[EngineId::player(game.turn()).index()];
+        let Some(predicted) = slot.pondering_on.take() else {
+            return;
+        };
+        let Some(p) = &mut slot.process else { return };
+        if played.as_deref() == Some(predicted.as_str()) {
+            let _ = p.send("ponderhit").await;
+        } else {
+            let _ = p.send("stop").await;
+            slot.wanted = None;
+        }
     }
 
     async fn ensure_engine(&mut self, id: EngineId) -> bool {
@@ -370,24 +460,15 @@ impl Session {
     async fn start_player_search(&mut self) {
         let Some(game) = &self.game else { return };
         let turn = game.turn();
-        let now = Instant::now();
-        let go = match game.config().time {
-            TimeMode::Timed { .. } => {
-                let ms = |c| game.remaining(c, now).unwrap_or_default().as_millis();
-                let inc = game.increment().as_millis();
-                format!(
-                    "go wtime {} btime {} winc {inc} binc {inc}",
-                    ms(Color::White),
-                    ms(Color::Black)
-                )
-            }
-            TimeMode::Endless { think_ms: 0 } => "go infinite".to_owned(),
-            TimeMode::Endless { think_ms } => format!("go movetime {think_ms}"),
-        };
+        let go = Self::go_command(game, false);
         let Some(position) = self.position_command() else {
             return;
         };
         let id = EngineId::player(turn);
+        // After a ponderhit, the engine is already searching this position.
+        if self.slots[id.index()].wanted.is_some() {
+            return;
+        }
         if !self.ensure_engine(id).await {
             return;
         }
@@ -403,6 +484,8 @@ impl Session {
     async fn cancel_player_searches(&mut self) {
         for color in [Color::White, Color::Black] {
             let slot = &mut self.slots[EngineId::player(color).index()];
+            slot.pondering_on = None;
+            slot.predicted = None;
             if slot.wanted.take().is_some()
                 && let Some(p) = &mut slot.process
             {
@@ -467,8 +550,15 @@ impl Session {
     fn thinking(&self) -> Option<&'static str> {
         [Color::White, Color::Black]
             .into_iter()
-            .find(|&c| self.slots[EngineId::player(c).index()].wanted.is_some())
+            .find(|&c| {
+                let slot = &self.slots[EngineId::player(c).index()];
+                slot.wanted.is_some() && slot.pondering_on.is_none()
+            })
             .map(color_name)
+    }
+
+    fn pondering(&self) -> bool {
+        self.slots.iter().any(|s| s.pondering_on.is_some())
     }
 
     fn broadcast_state(&self) {
@@ -477,6 +567,7 @@ impl Session {
             game: self.game.as_ref().map(|g| Box::new(g.view(now))),
             eval_bar: self.eval_bar,
             thinking: self.thinking(),
+            pondering: self.pondering(),
             can_takeback: self.game.as_ref().is_some_and(Game::can_take_back),
         });
     }

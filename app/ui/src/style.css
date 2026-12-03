@@ -290,6 +290,7 @@ cg-board square.last-move {
   gap: 8px;
   background: rgba(0, 0, 0, 0.45);
 }
+.toggle[hidden],
 .promotion[hidden],
 .banner[hidden],
 .toast[hidden],
@@ -405,6 +406,10 @@ input[type='number'] {
   border: 1px solid var(--border);
   background: var(--bg);
   color: var(--text);
+}
+dialog .toggle {
+  display: flex;
+  margin-top: 8px;
 }
 dialog .hint {
   margin: 4px 0 0 1.6em;

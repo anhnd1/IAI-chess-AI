@@ -33,6 +33,9 @@ pub struct GameConfig {
     pub time: TimeMode,
     #[serde(default)]
     pub fen: Option<String>,
+    /// Let the engine think on the human's time (only when a human plays an engine).
+    #[serde(default)]
+    pub ponder: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -385,6 +388,7 @@ mod tests {
             black: Player::Human,
             time,
             fen: fen.map(str::to_owned),
+            ponder: false,
         }
     }
 

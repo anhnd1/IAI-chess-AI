@@ -8,16 +8,21 @@ Andy is a chess engine and chess app written in Rust. It's a rewrite of an older
 
 Requires stable Rust ([rustup](https://rustup.rs)) and Node.js (for building the UI).
 
+On Windows, double-click `play.cmd`. Elsewhere:
+
 ```
 cd app/ui && npm install && npm run build && cd ../..
 cargo run --release -p andy-app
 ```
 
-This opens `http://127.0.0.1:7700` with these modes:
+`powershell -File tools\package.ps1` builds a self-contained zip in `target\package`. Unzip it on any 64-bit Windows and double-click `andy-app.exe`.
+
+The app opens `http://127.0.0.1:7700` with these modes:
 
 - You vs Andy, two players, or Andy vs Andy.
 - Timed games (presets or custom, with increment) or endless games with a think-time setting and a "Move now" button.
 - An optional eval bar.
+- Pondering: Andy thinks on your time.
 
 The engine also works in any UCI chess GUI: point the GUI at `target/release/andy`.
 

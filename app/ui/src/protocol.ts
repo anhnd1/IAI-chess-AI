@@ -13,6 +13,8 @@ export interface GameConfig {
   black: Player;
   time: TimeMode;
   fen?: string;
+  /** Andy thinks on the human's time. */
+  ponder?: boolean;
 }
 
 export type Reason =
@@ -54,7 +56,14 @@ export interface GameView {
 export type Score = { kind: 'cp'; value: number } | { kind: 'mate'; value: number };
 
 export type ServerMsg =
-  | { type: 'state'; game: GameView | null; eval_bar: boolean; thinking: ColorName | null; can_takeback: boolean }
+  | {
+      type: 'state';
+      game: GameView | null;
+      eval_bar: boolean;
+      thinking: ColorName | null;
+      pondering: boolean;
+      can_takeback: boolean;
+    }
   | { type: 'thinking'; color: ColorName; depth: number; score: Score | null; nodes: number; nps: number; pv: string[] }
   | { type: 'eval'; score: Score; depth: number; pv: string[] }
   | { type: 'error'; message: string };

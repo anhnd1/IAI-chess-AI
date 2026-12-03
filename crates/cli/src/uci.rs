@@ -51,6 +51,7 @@ enum BookState {
 struct Running {
     handle: JoinHandle<Searcher>,
     stop: Arc<AtomicBool>,
+    ponder: Arc<AtomicBool>,
 }
 
 pub struct UciEngine {
@@ -95,7 +96,12 @@ impl UciEngine {
         match command {
             GuiCommand::Uci => print_id(),
             GuiCommand::IsReady => println!("readyok"),
-            GuiCommand::Debug(_) | GuiCommand::PonderHit => {}
+            GuiCommand::Debug(_) => {}
+            GuiCommand::PonderHit => {
+                if let Some(running) = &self.running {
+                    running.ponder.store(false, Ordering::Relaxed);
+                }
+            }
             GuiCommand::SetOption { name, value } => {
                 self.stop();
                 self.set_option(&name, value.as_deref());
@@ -163,6 +169,7 @@ impl UciEngine {
                     self.options.book_max_ply = v.min(1000) as u32;
                 }
             }
+            "ponder" => {}
             "seed" => {
                 self.rng = match number() {
                     Some(0) | None => Rng::from_time(),
@@ -248,15 +255,22 @@ impl UciEngine {
         let mut searcher = self.searcher.take().expect("no search is running");
         let stop = searcher.stop_handle();
         stop.store(false, Ordering::Relaxed);
-        let thread_stop = Arc::clone(&stop);
+        // Set before the thread starts so an early `ponderhit` is never lost.
+        let ponder = searcher.ponder_handle();
+        ponder.store(go.ponder, Ordering::Relaxed);
+        let (thread_stop, thread_ponder) = (Arc::clone(&stop), Arc::clone(&ponder));
+        let infinite = go.infinite;
         let mut position = self.position.clone();
         let handle = std::thread::Builder::new()
             .name("search".into())
             .stack_size(SEARCH_STACK_BYTES)
             .spawn(move || {
                 let result = searcher.search(&mut position, limits, print_info);
-                // UCI: in infinite/ponder mode, bestmove may only follow `stop`.
-                while analysis && !thread_stop.load(Ordering::Relaxed) {
+                // UCI: after `go infinite`, bestmove may only follow `stop`; after
+                // `go ponder`, only `stop` or `ponderhit`.
+                while !thread_stop.load(Ordering::Relaxed)
+                    && (infinite || thread_ponder.load(Ordering::Relaxed))
+                {
                     std::thread::sleep(Duration::from_millis(1));
                 }
                 match (result.best_move, result.pv.get(1)) {
@@ -269,7 +283,11 @@ impl UciEngine {
                 searcher
             })
             .expect("failed to spawn search thread");
-        self.running = Some(Running { handle, stop });
+        self.running = Some(Running {
+            handle,
+            stop,
+            ponder,
+        });
     }
 
     /// Stops a running search (which then prints its `bestmove`) and reclaims the
@@ -297,6 +315,8 @@ fn print_id() {
         defaults.hash_mb
     );
     println!("option name Clear Hash type button");
+    // Advertised so GUIs offer pondering; `go ponder` works either way.
+    println!("option name Ponder type check default false");
     println!(
         "option name Move Overhead type spin default {} min 0 max 5000",
         defaults.move_overhead.as_millis()

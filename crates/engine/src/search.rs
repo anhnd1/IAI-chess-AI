@@ -126,6 +126,9 @@ pub struct SearchResult {
 
 pub struct Searcher {
     stop: Arc<AtomicBool>,
+    /// While set, time limits are on hold (UCI `go ponder`); clearing it is
+    /// `ponderhit`, which starts the clock from that moment.
+    ponder: Arc<AtomicBool>,
     tt: TranspositionTable,
     killers: [[Option<Move>; 2]; MAX_PLY + 1],
     /// `history[color][from][to]`.
@@ -135,6 +138,8 @@ pub struct Searcher {
     limits: Limits,
     budget: TimeBudget,
     start: Instant,
+    /// Whether this search is still pondering (mirrors `ponder` until it clears).
+    pondering: bool,
     nodes: u64,
     seldepth: usize,
     depth: u32,
@@ -160,12 +165,14 @@ impl Searcher {
     pub fn with_hash(mb: usize) -> Self {
         Self {
             stop: Arc::new(AtomicBool::new(false)),
+            ponder: Arc::new(AtomicBool::new(false)),
             tt: TranspositionTable::new(mb),
             killers: [[None; 2]; MAX_PLY + 1],
             history: Box::new([[[0; 64]; 64]; 2]),
             limits: Limits::default(),
             budget: TimeBudget::default(),
             start: Instant::now(),
+            pondering: false,
             nodes: 0,
             seldepth: 0,
             depth: 0,
@@ -193,6 +200,21 @@ impl Searcher {
         Arc::clone(&self.stop)
     }
 
+    /// A handle for pondering. Set it to `true` before starting a search to hold
+    /// all time limits; set it to `false` (`ponderhit`) and the search continues with
+    /// its time budget counted from that moment. The search never sets it.
+    pub fn ponder_handle(&self) -> Arc<AtomicBool> {
+        Arc::clone(&self.ponder)
+    }
+
+    /// Notices a `ponderhit`: the clock starts now.
+    fn update_ponder(&mut self) {
+        if self.pondering && !self.ponder.load(Ordering::Relaxed) {
+            self.pondering = false;
+            self.start = Instant::now();
+        }
+    }
+
     /// Searches `pos` by iterative deepening until a limit is hit. `on_iteration` is
     /// called after each completed depth. If a limit cuts an iteration short, its
     /// partial result is discarded and the last completed iteration is returned.
@@ -205,6 +227,7 @@ impl Searcher {
         mut on_iteration: impl FnMut(&IterationInfo),
     ) -> SearchResult {
         self.start = Instant::now();
+        self.pondering = self.ponder.load(Ordering::Relaxed);
         self.budget = time::budget(&limits);
         self.limits = limits;
         self.nodes = 0;
@@ -282,13 +305,16 @@ impl Searcher {
         result
     }
 
+    /// Stopping early while pondering is fine: the caller holds the result until
+    /// `ponderhit` (then the move is instant) or `stop`.
     fn should_stop_iterating(
-        &self,
+        &mut self,
         depth: u32,
         score: i32,
         root_moves: usize,
         stable_iterations: u32,
     ) -> bool {
+        self.update_ponder();
         let timed = self.budget.soft.is_some() || self.budget.hard.is_some();
         // A forced move needs no thought when playing on a clock.
         if timed && root_moves == 1 {
@@ -297,6 +323,9 @@ impl Searcher {
         // A mate well inside the searched depth will not change.
         if score.abs() >= MATE_BOUND && (MATE - score.abs()) * 2 < depth as i32 {
             return true;
+        }
+        if self.pondering {
+            return false;
         }
         let elapsed = self.start.elapsed();
         if self.budget.hard.is_some_and(|hard| elapsed >= hard) {
@@ -553,11 +582,13 @@ impl Searcher {
         if self.limits.nodes.is_some_and(|n| self.nodes > n) {
             self.aborted = true;
         } else if self.depth > 1 && self.nodes.is_multiple_of(TIME_CHECK_INTERVAL) {
+            self.update_ponder();
             self.aborted = self.stop.load(Ordering::Relaxed)
-                || self
-                    .budget
-                    .hard
-                    .is_some_and(|hard| self.start.elapsed() >= hard);
+                || (!self.pondering
+                    && self
+                        .budget
+                        .hard
+                        .is_some_and(|hard| self.start.elapsed() >= hard));
         }
         self.aborted
     }

@@ -13,7 +13,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - Chess rules come from shakmaty only. Don't hand-roll move generation, and don't let the UI re-implement rules.
 - Every fixed `L`-defect gets a test that would have caught it. Perft must stay green.
 - Keep the engine deterministic: no global mutable state, and seed every RNG.
-- Don't add assets without recording their source and license next to them (see `assets/books/LICENSE.md`).
+- Use open-source assets only (pieces, sounds, books, opening names).
 - Lichess tokens live only in env vars or a gitignored `.env`.
 
 ## Commands
@@ -41,7 +41,11 @@ cd app/ui; npm install; npm run build; cd ../..         # UI -> app/ui/dist (nee
 cargo run --release -p andy-app                         # serves http://127.0.0.1:7700 and opens the browser
 cd app/ui; npm run dev                                  # hot-reload UI; proxies /ws to a running andy-app
 cd app/ui; npm run check                                # TypeScript type check
+play.cmd                                                # build if needed + start the app
+powershell -File tools\package.ps1 [-TargetDir target\check]   # self-contained zip in target\package
 ```
+
+`target\release\andy*.exe` is locked while the app is running (the user may be playing); build into another `--target-dir` (e.g. `target\check`) instead of killing it. `ANDY_LOG_UCI=1` makes `andy-app` log all UCI traffic except `info` lines to stderr.
 
 - The search's `stop` flag is never cleared by `Searcher::search`; callers reset it before starting a search (see `crates/cli/src/uci.rs`).
 - `andy-app` launches `andy` from its own directory, so build both in the same profile. Game rules, clocks, and engine control live in the backend (`crates/app/src/session.rs` is the single actor that owns them); the browser only renders state. The JSON protocol is mirrored in `app/ui/src/protocol.ts`, so keep both in sync.
