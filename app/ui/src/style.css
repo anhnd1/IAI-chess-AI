@@ -280,7 +280,7 @@ cg-board square.last-move {
 
 /* ------------------------------------------------------------------ overlays */
 
-.promotion {
+.promotion.cg-wrap {
   position: absolute;
   inset: 0;
   z-index: 10;
@@ -305,10 +305,19 @@ cg-board square.last-move {
   background: #f2f2f2;
   position: relative;
 }
-.promo-choice piece {
+.promotion.cg-wrap .promo-choice piece {
   position: absolute;
-  inset: 8%;
+  top: 8%;
+  left: 8%;
+  width: 84%;
+  height: 84%;
   background-size: cover;
+  opacity: 1;
+  will-change: auto;
+}
+.promo-choice:hover {
+  background: #ffffff;
+  outline: 3px solid var(--accent);
 }
 
 .banner {
