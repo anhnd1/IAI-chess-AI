@@ -444,7 +444,6 @@ function field(name: string): string {
 function syncDialog() {
   const mode = field('mode');
   $<HTMLFieldSetElement>('fs-side').hidden = mode !== 'engine';
-  $<HTMLLabelElement>('opt-ponder').hidden = mode !== 'engine';
   const timed = field('time') === 'timed';
   $<HTMLDivElement>('opt-timed').hidden = !timed;
   $<HTMLDivElement>('opt-endless').hidden = timed;
@@ -477,7 +476,6 @@ dlgNew.addEventListener('close', () => {
     white: mode === 'selfplay' || (mode === 'engine' && side === 'black') ? 'engine' : 'human',
     black: mode === 'selfplay' || (mode === 'engine' && side === 'white') ? 'engine' : 'human',
     time: { kind: 'endless', think_ms: Number(field('think')) },
-    ponder: mode === 'engine' && (formNew.elements.namedItem('ponder') as HTMLInputElement).checked,
   };
   if (field('time') === 'timed') {
     let minutes: number;

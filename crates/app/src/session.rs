@@ -365,10 +365,7 @@ impl Session {
         let Some(game) = &self.game else { return };
         let human = game.turn();
         let engine = !human;
-        if !game.config().ponder
-            || game.player(human) != Player::Human
-            || game.player(engine) != Player::Engine
-        {
+        if game.player(human) != Player::Human || game.player(engine) != Player::Engine {
             return;
         }
         let slot = &self.slots[EngineId::player(engine).index()];

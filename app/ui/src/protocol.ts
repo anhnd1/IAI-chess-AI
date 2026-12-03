@@ -13,8 +13,6 @@ export interface GameConfig {
   black: Player;
   time: TimeMode;
   fen?: string;
-  /** Andy thinks on the human's time. */
-  ponder?: boolean;
 }
 
 export type Reason =

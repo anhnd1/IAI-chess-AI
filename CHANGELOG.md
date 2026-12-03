@@ -26,9 +26,9 @@
   - Move list with past-position viewing, takeback (endless games only), resignation, and a result banner with the reason.
   - Green board with the cburnett pieces.
 - A fixed `movetime` no longer loses most of a short think time to the move overhead.
-- Pondering: `go ponder` / `ponderhit` in the engine, and in the app Andy thinks on your time (new-game option, on by default vs Andy).
+- Pondering: `go ponder` / `ponderhit` in the engine, and in the app Andy always thinks on your time when playing you.
 - Promotion picker shows the pieces (was blank).
-- `play.cmd` (build + start) and `tools/package.ps1` (self-contained Windows zip); `andy-app` finds the UI in `ui/` next to itself.
+- `play.cmd` builds (if needed) and starts the app.
 
 ## v0.0
 

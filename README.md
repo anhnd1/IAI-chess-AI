@@ -15,8 +15,6 @@ cd app/ui && npm install && npm run build && cd ../..
 cargo run --release -p andy-app
 ```
 
-`powershell -File tools\package.ps1` builds a self-contained zip in `target\package`. Unzip it on any 64-bit Windows and double-click `andy-app.exe`.
-
 The app opens `http://127.0.0.1:7700` with these modes:
 
 - You vs Andy, two players, or Andy vs Andy.

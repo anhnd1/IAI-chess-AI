@@ -129,7 +129,7 @@ Port in small steps. Each step needs green tests, and each fixed `L`-defect gets
   - **Endless policy**: `movetime` = the user's think-time setting (2 / 5 / 10 / 30 / 60 s, or "until Move now"), with an optional depth cap. Pondering: see C12.
 - [x] C10 **Book integration** using the B4 modes (default `varied`), with no sleeping.
 - [x] C11 **Validation**: mate-in-N positions solved with the correct `score mate N`; `tools/selfplay.py` (python-chess) plays Andy vs Andy under real clocks: 10 games at 5 s + 0.05 s, 0 illegal moves / crashes / time losses.
-- [x] C12 **Pondering**: think on the opponent's time. Engine: `go ponder` searches the position after the expected reply with time limits on hold; `ponderhit` starts the clock from that moment and keeps the search; `stop` (a miss) ends it. App: when the human is to move, Andy ponders on its predicted reply; a matching human move sends `ponderhit`, any other move restarts the search. On by default vs a human; off for Andy vs Andy.
+- [x] C12 **Pondering**: think on the opponent's time. Engine: `go ponder` searches the position after the expected reply with time limits on hold; `ponderhit` starts the clock from that moment and keeps the search; `stop` (a miss) ends it. App: when the human is to move, Andy ponders on its predicted reply; a matching human move sends `ponderhit`, any other move restarts the search. Always on when Andy plays a human (no setting); not used in Andy vs Andy.
 
 ### Phase D — The app (playable v0.5)
 
@@ -150,7 +150,7 @@ andy processes: [White engine] [Black engine] + [analysis engine for the eval ba
 - [x] D7 **Eval bar**: a separate analysis `andy` process runs `go infinite` on each new position. It shows win probability (Lichess-style logistic of cp), `M3` for mates, and the numeric score, from the perspective of the bottom side. It has a toggle and is off by default in timed games vs Andy, where it would steal CPU from the playing engine. (Andy vs Andy also uses the analysis engine; showing the players' own scores instead is a possible refinement.)
 - [x] D8 **Move list and results**: a SAN list where clicking a move views that past position. A result banner with the reason. New game, resign, and takeback (off in timed games).
 - [x] D9 **Settings persistence**: the new-game form is remembered in the browser's localStorage.
-- [x] D10 **Windows build**: `tools/package.ps1` makes a self-contained zip (`andy.exe`, `andy-app.exe`, `ui/`, the book) that runs without Rust or Node; `play.cmd` builds and starts the app from the repo. The Tauri installer comes later.
+- [x] D10 **Launcher**: `play.cmd` builds (if needed) and starts the app from the repo. Packaging a standalone app moved to v1.0 (J3).
 
 ### v0.5 exit criteria
 
@@ -212,7 +212,7 @@ Players use Lichess's own website. We host only the `andy` + lichess-bot process
 
 - [ ] J1 Frontend and backend tests, plus an e2e smoke test.
 - [ ] J2 i18n (optional): English and Vietnamese.
-- [ ] J3 GitHub Releases: a Windows installer and a Linux `andy` binary.
+- [ ] J3 **Packaging and releases**: a standalone Windows app (runs without Rust or Node: both binaries, the UI, and the book; a first `tools/package.ps1` existed in commit `2007ab1`), a desktop window/installer if feasible (D3), and a Linux `andy` binary, all on GitHub Releases.
 
 ### v1.0 exit criteria
 

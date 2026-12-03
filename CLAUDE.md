@@ -42,7 +42,6 @@ cargo run --release -p andy-app                         # serves http://127.0.0.
 cd app/ui; npm run dev                                  # hot-reload UI; proxies /ws to a running andy-app
 cd app/ui; npm run check                                # TypeScript type check
 play.cmd                                                # build if needed + start the app
-powershell -File tools\package.ps1 [-TargetDir target\check]   # self-contained zip in target\package
 ```
 
 `target\release\andy*.exe` is locked while the app is running (the user may be playing); build into another `--target-dir` (e.g. `target\check`) instead of killing it. `ANDY_LOG_UCI=1` makes `andy-app` log all UCI traffic except `info` lines to stderr.
