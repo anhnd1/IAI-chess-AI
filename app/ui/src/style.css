@@ -459,6 +459,27 @@ cg-board square.last-move {
   color: var(--muted);
 }
 
+.outdated {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 24px;
+  text-align: center;
+  background: color-mix(in srgb, var(--bg) 94%, transparent);
+}
+.outdated strong {
+  font-size: 1.5rem;
+}
+.outdated p {
+  max-width: 34em;
+  margin: 0;
+}
+
 .toast {
   position: fixed;
   bottom: 20px;

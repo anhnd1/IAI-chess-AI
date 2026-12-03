@@ -7,6 +7,7 @@ import 'chessground/assets/chessground.cburnett.css';
 import type { DrawShape } from 'chessground/draw';
 import './style.css';
 import { classLabel, classSymbol, explanation, standing } from './explain';
+import { PROTOCOL_VERSION } from './protocol';
 import type {
   ClientMsg,
   ColorName,
@@ -570,6 +571,10 @@ let firstState = true;
 function handle(msg: ServerMsg) {
   switch (msg.type) {
     case 'state': {
+      if (msg.protocol !== PROTOCOL_VERSION) {
+        showOutdated();
+        return;
+      }
       const previousPlies = game?.history.length ?? -1;
       const newGame = !game || !msg.game || msg.game.start_fen !== game.start_fen || msg.game.history.length < previousPlies - 2;
       game = msg.game;
@@ -629,6 +634,21 @@ function handle(msg: ServerMsg) {
       renderBoard();
       break;
   }
+}
+
+/** The page and the running server come from different builds. */
+function showOutdated() {
+  if (document.getElementById('outdated')) return;
+  const note = document.createElement('div');
+  note.id = 'outdated';
+  note.className = 'outdated';
+  const title = document.createElement('strong');
+  title.textContent = 'Andy was updated';
+  const text = document.createElement('p');
+  text.textContent =
+    'The Andy program that is running is older than this page. Close the Andy window, start Andy again (double-click play.cmd), then reload this page.';
+  note.append(title, text);
+  document.body.append(note);
 }
 
 let toastTimer = 0;

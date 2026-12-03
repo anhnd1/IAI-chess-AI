@@ -21,6 +21,11 @@ use crate::game::{Game, GameConfig, GameView, Player, TimeMode, color_name};
 /// Moves of a principal variation shown in the UI.
 const PV_MOVES_SHOWN: usize = 8;
 
+/// Bumped whenever the browser <-> server messages change. The UI compares it with
+/// its own copy (`app/ui/src/protocol.ts`) and asks for a restart on a mismatch,
+/// which happens when a rebuilt UI is served by an older running server.
+pub const PROTOCOL_VERSION: u32 = 2;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EngineId {
     White,
@@ -75,6 +80,7 @@ pub enum ScoreView {
 #[serde(tag = "type", rename_all = "snake_case")]
 enum ServerMsg<'a> {
     State {
+        protocol: u32,
         game: Option<Box<GameView>>,
         eval_bar: bool,
         /// Color of the engine currently thinking on its own move, if any.
@@ -693,6 +699,7 @@ impl Session {
     fn broadcast_state(&self) {
         let now = Instant::now();
         self.send(&ServerMsg::State {
+            protocol: PROTOCOL_VERSION,
             game: self.game.as_ref().map(|g| Box::new(g.view(now))),
             eval_bar: self.eval_bar,
             thinking: self.thinking(),

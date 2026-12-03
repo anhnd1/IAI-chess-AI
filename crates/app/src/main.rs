@@ -149,7 +149,18 @@ async fn client(mut socket: WebSocket, state: AppState) {
                     Ok(msg) => {
                         let _ = state.events.send(Event::Client(msg));
                     }
-                    Err(e) => eprintln!("bad message from the UI: {e}: {text}"),
+                    Err(e) => {
+                        eprintln!("bad message from the UI: {e}: {text}");
+                        // Tell this tab instead of failing silently: usually the UI is
+                        // newer than this running server.
+                        let reply = serde_json::json!({
+                            "type": "error",
+                            "message": "Andy did not understand that request. If you just updated Andy, close the Andy window and start it again.",
+                        });
+                        if socket.send(Message::Text(reply.to_string().into())).await.is_err() {
+                            return;
+                        }
+                    }
                 },
                 Some(Ok(Message::Close(_))) | None | Some(Err(_)) => return,
                 Some(Ok(_)) => {}

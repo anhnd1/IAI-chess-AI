@@ -1,6 +1,9 @@
 // Messages exchanged with the andy-app backend over the WebSocket.
 // Mirrors crates/app/src/session.rs and crates/app/src/game.rs.
 
+/** Must equal `PROTOCOL_VERSION` in crates/app/src/session.rs. */
+export const PROTOCOL_VERSION = 2;
+
 export type ColorName = 'white' | 'black';
 export type Player = 'human' | 'engine';
 
@@ -117,6 +120,8 @@ export interface GameReview {
 export type ServerMsg =
   | {
       type: 'state';
+      /** Missing on servers older than the version check. */
+      protocol?: number;
       game: GameView | null;
       eval_bar: boolean;
       thinking: ColorName | null;
