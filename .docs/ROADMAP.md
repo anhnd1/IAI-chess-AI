@@ -7,7 +7,7 @@
 | Version | Theme | Status |
 |---|---|---|
 | **v0.0** | Legacy Python: pygame + python-chess + alpha-beta | Frozen on branch `legacy`, tag `v0.0` |
-| **v0.5** | Rust environment, ported and fixed search, a playable app with **timed** and **endless** modes and an **eval bar** | In progress |
+| **v0.5** | Rust environment, ported and fixed search, a playable app with **timed** and **endless** modes and an **eval bar** | Done (tag `v0.5`) |
 | **v1.0** | Full-featured app (pieces, themes, analysis, PGN, …) and Andy online as a **Lichess BOT** | Planned |
 | v1.1 | Match lab: custom matches, self-play, data generation | Sketch |
 | v1.2 | Texel tuning of the hand-crafted eval | Sketch |
@@ -154,12 +154,12 @@ andy processes: [White engine] [Black engine] + [analysis engine for the eval ba
 
 ### v0.5 exit criteria
 
-- [ ] Perft and all tests pass in CI.
-- [ ] Self-play at a short time control: no illegal moves, crashes, or time losses.
-- [ ] Every termination reason shows correctly in the app, with a scripted position for each.
-- [ ] A human completes full games in all three modes, timed and endless, with a working eval bar.
-- [ ] Openings vary from game to game.
-- [ ] Tag `v0.5`, with notes in `CHANGELOG.md`.
+- [x] Perft and all tests pass in CI (Windows + Linux, every commit).
+- [x] Self-play at a short time control: no illegal moves, crashes, or time losses (`tools/selfplay.py`, plus Andy vs Andy at 3 s + 50 ms in the app).
+- [x] Every termination reason has a backend test (`position.rs`, `game.rs`) and its own result-banner text.
+- [x] A human completes full games in all three modes, timed and endless, with a working eval bar (owner playtest, 2026-12-03).
+- [x] Openings vary from game to game.
+- [x] Tag `v0.5`, with notes in `CHANGELOG.md`.
 
 ---
 

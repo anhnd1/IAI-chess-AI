@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (v0.5)
+## v0.5 (2026-12-03)
 
 - Restart as a Rust workspace (`andy-engine`, `andy-uci`, `andy`). The Python version is frozen on branch `legacy` / tag `v0.0`.
 - Chess rules via shakmaty, with perft verified against the standard suite.
