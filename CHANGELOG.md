@@ -7,6 +7,8 @@
   - Moves are explained in plain language, using facts the engine backs up: hanging pieces, material lost or missed, allowed or missed checkmates, forks, and opening principles.
   - On the board, the played move and the better move are shown as arrows.
 - New `andy-coach` crate (review, static exchange evaluation, fact detection) and the `andy review <moves>` command.
+- LAN play: `andy-app --lan` (or `play-lan.cmd`) serves the local network and prints the address to share. Every browser gets its own game, with its own clocks and engines; a reload resumes it. Up to 16 games at once, and idle games are cleaned up after 30 minutes.
+- The page warns when it is newer than the running server, instead of buttons silently doing nothing.
 
 ## v0.5 (2026-12-03)
 

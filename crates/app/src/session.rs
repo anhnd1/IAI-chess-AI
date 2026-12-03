@@ -139,6 +139,8 @@ pub enum Event {
     Tick,
     /// A browser tab connected and needs the current state.
     Sync,
+    /// Nobody has used this session for a while: stop it and its engines.
+    Shutdown,
     ReviewProgress {
         done: usize,
         total: usize,
@@ -205,8 +207,12 @@ impl Session {
         }
     }
 
+    /// Runs until [`Event::Shutdown`]; dropping the session stops its engines.
     pub async fn run(mut self, mut events: mpsc::UnboundedReceiver<Event>) {
         while let Some(event) = events.recv().await {
+            if matches!(event, Event::Shutdown) {
+                break;
+            }
             self.handle(event).await;
         }
     }
@@ -214,6 +220,7 @@ impl Session {
     async fn handle(&mut self, event: Event) {
         let now = Instant::now();
         match event {
+            Event::Shutdown => {}
             Event::Sync => {
                 self.broadcast_state();
                 self.broadcast_review();

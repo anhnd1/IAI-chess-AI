@@ -8,7 +8,7 @@ Andy is a chess engine and chess app written in Rust. It's a rewrite of an older
 
 Requires stable Rust ([rustup](https://rustup.rs)) and Node.js (for building the UI).
 
-On Windows, double-click `play.cmd`. Elsewhere:
+On Windows, double-click `play.cmd`. To let others on the same Wi-Fi or network play too (each on their own game, from a phone or computer), double-click `play-lan.cmd` and share the address it prints. Allow `andy-app` on private networks if Windows asks. Elsewhere:
 
 ```
 cd app/ui && npm install && npm run build && cd ../..

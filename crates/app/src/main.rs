@@ -1,21 +1,30 @@
 //! `andy-app`: plays chess against Andy in the browser.
 //!
-//! Runs a local web server (127.0.0.1 only) that serves the UI (`ui/` next to the
-//! executable, else `app/ui/dist`) and talks to it over a WebSocket. Game logic, clocks, and the engines live here;
-//! the browser only draws. The `andy` engine binary must sit next to this one.
+//! Runs a web server that serves the UI (`ui/` next to the executable, else
+//! `app/ui/dist`) and talks to it over a WebSocket. Game logic, clocks, and the
+//! engines live here; the browser only draws. The `andy` engine binary must sit
+//! next to this one.
 //!
-//! Usage: andy-app [--port N] [--ui DIR] [--no-open]
+//! Every browser gets its own game (a [`Session`]), identified by a random id the
+//! page keeps in its storage, so several people can play at once over the LAN.
+//!
+//! Usage: andy-app [--lan] [--port N] [--ui DIR] [--no-open]
+//!   --lan   listen on the local network (default: this computer only)
 
 mod engine;
 mod game;
 mod session;
 
+use std::collections::HashMap;
+use std::net::{IpAddr, Ipv4Addr, UdpSocket};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
+use andy_engine::Book;
 use axum::Router;
-use axum::extract::State;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
+use axum::extract::{Query, State};
 use axum::response::Response;
 use axum::routing::get;
 use tokio::sync::{broadcast, mpsc};
@@ -25,14 +34,100 @@ use session::{ClientMsg, Event, Session};
 
 const DEFAULT_PORT: u16 = 7700;
 const CLOCK_TICK: Duration = Duration::from_millis(100);
+/// Games at once; each runs up to three engine processes.
+const MAX_SESSIONS: usize = 16;
+/// A game nobody has open is stopped after this long.
+const IDLE_TIMEOUT: Duration = Duration::from_secs(30 * 60);
+
+struct SessionHandle {
+    events: mpsc::UnboundedSender<Event>,
+    out: broadcast::Sender<String>,
+    /// Open tabs.
+    clients: usize,
+    idle_since: Instant,
+}
 
 #[derive(Clone)]
 struct AppState {
-    events: mpsc::UnboundedSender<Event>,
-    out: broadcast::Sender<String>,
+    sessions: Arc<Mutex<HashMap<String, SessionHandle>>>,
+    engine_path: Arc<PathBuf>,
+    book: Option<Arc<Book>>,
+}
+
+impl AppState {
+    /// Attaches a tab to the session `id`, creating it if needed.
+    fn join(
+        &self,
+        id: &str,
+    ) -> Result<(mpsc::UnboundedSender<Event>, broadcast::Receiver<String>), &'static str> {
+        let mut sessions = self.sessions.lock().expect("sessions lock");
+        if !sessions.contains_key(id) {
+            if sessions.len() >= MAX_SESSIONS {
+                return Err(
+                    "Andy is busy: too many games are open right now. Try again in a little while.",
+                );
+            }
+            let (events, receiver) = mpsc::unbounded_channel();
+            let (out, _) = broadcast::channel(1024);
+            let session = Session::new(
+                PathBuf::clone(&self.engine_path),
+                self.book.clone(),
+                events.clone(),
+                out.clone(),
+            );
+            tokio::spawn(session.run(receiver));
+            tokio::spawn(tick(events.clone()));
+            sessions.insert(
+                id.to_owned(),
+                SessionHandle {
+                    events,
+                    out,
+                    clients: 0,
+                    idle_since: Instant::now(),
+                },
+            );
+        }
+        let handle = sessions.get_mut(id).expect("just inserted");
+        handle.clients += 1;
+        Ok((handle.events.clone(), handle.out.subscribe()))
+    }
+
+    fn leave(&self, id: &str) {
+        let mut sessions = self.sessions.lock().expect("sessions lock");
+        if let Some(handle) = sessions.get_mut(id) {
+            handle.clients = handle.clients.saturating_sub(1);
+            if handle.clients == 0 {
+                handle.idle_since = Instant::now();
+            }
+        }
+    }
+
+    /// Stops sessions nobody has had open for [`IDLE_TIMEOUT`].
+    fn reap(&self) {
+        let mut sessions = self.sessions.lock().expect("sessions lock");
+        sessions.retain(|_, h| {
+            let keep = h.clients > 0 || h.idle_since.elapsed() < IDLE_TIMEOUT;
+            if !keep {
+                let _ = h.events.send(Event::Shutdown);
+            }
+            keep
+        });
+    }
+}
+
+/// Drives a session's clock checks until the session is gone.
+async fn tick(events: mpsc::UnboundedSender<Event>) {
+    let mut interval = tokio::time::interval(CLOCK_TICK);
+    loop {
+        interval.tick().await;
+        if events.send(Event::Tick).is_err() {
+            return;
+        }
+    }
 }
 
 struct Args {
+    lan: bool,
     port: u16,
     ui: Option<PathBuf>,
     open: bool,
@@ -40,6 +135,7 @@ struct Args {
 
 fn parse_args() -> Result<Args, String> {
     let mut args = Args {
+        lan: false,
         port: DEFAULT_PORT,
         ui: None,
         open: true,
@@ -47,6 +143,7 @@ fn parse_args() -> Result<Args, String> {
     let mut it = std::env::args().skip(1);
     while let Some(arg) = it.next() {
         match arg.as_str() {
+            "--lan" => args.lan = true,
             "--port" => {
                 args.port = it
                     .next()
@@ -99,85 +196,138 @@ async fn run() -> Result<(), String> {
         ));
     }
 
-    let (events_tx, events_rx) = mpsc::unbounded_channel();
-    let (out_tx, _) = broadcast::channel(1024);
     // The opening book marks "book" moves in reviews; reviews work without it.
-    let book = andy_engine::Book::open(find_upwards(&exe_dir, "assets/books/final-book.bin"))
+    let book = Book::open(find_upwards(&exe_dir, "assets/books/final-book.bin"))
         .ok()
-        .map(std::sync::Arc::new);
-    tokio::spawn(Session::new(engine_path, book, events_tx.clone(), out_tx.clone()).run(events_rx));
-    let ticker = events_tx.clone();
+        .map(Arc::new);
+    let state = AppState {
+        sessions: Arc::default(),
+        engine_path: Arc::new(engine_path),
+        book,
+    };
+    let reaper = state.clone();
     tokio::spawn(async move {
-        let mut interval = tokio::time::interval(CLOCK_TICK);
+        let mut interval = tokio::time::interval(Duration::from_secs(60));
         loop {
             interval.tick().await;
-            if ticker.send(Event::Tick).is_err() {
-                return;
-            }
+            reaper.reap();
         }
     });
 
     let app = Router::new()
         .route("/ws", get(ws_handler))
         .fallback_service(ServeDir::new(&ui_dir))
-        .with_state(AppState {
-            events: events_tx,
-            out: out_tx,
-        });
-    let listener = tokio::net::TcpListener::bind(("127.0.0.1", args.port))
+        .with_state(state);
+    let host = if args.lan {
+        IpAddr::V4(Ipv4Addr::UNSPECIFIED)
+    } else {
+        IpAddr::V4(Ipv4Addr::LOCALHOST)
+    };
+    let listener = tokio::net::TcpListener::bind((host, args.port))
         .await
         .map_err(|e| format!("cannot listen on port {}: {e}", args.port))?;
-    let url = format!("http://127.0.0.1:{}", args.port);
-    println!("Andy is running at {url}  (Ctrl+C to quit)");
+    let local = format!("http://127.0.0.1:{}", args.port);
+    println!("Andy is running at {local}  (close this window to quit)");
     if args.open {
-        open_browser(&url);
+        open_browser(&local);
+    }
+    if args.lan {
+        match lan_address() {
+            Some(ip) => println!(
+                "Others on the same Wi-Fi/network can play at  http://{ip}:{}",
+                args.port
+            ),
+            None => println!("Could not find this computer's network address."),
+        }
+        println!("(If Windows asks, allow andy-app on private networks.)");
     }
     axum::serve(listener, app).await.map_err(|e| e.to_string())
 }
 
-async fn ws_handler(ws: WebSocketUpgrade, State(state): State<AppState>) -> Response {
-    ws.on_upgrade(move |socket| client(socket, state))
+/// This computer's address on the local network: the source address the OS would
+/// use for outgoing traffic. A UDP "connect" only picks a route; nothing is sent.
+fn lan_address() -> Option<IpAddr> {
+    let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).ok()?;
+    socket.connect((Ipv4Addr::new(10, 254, 254, 254), 9)).ok()?;
+    let ip = socket.local_addr().ok()?.ip();
+    (!ip.is_loopback() && !ip.is_unspecified()).then_some(ip)
 }
 
-async fn client(mut socket: WebSocket, state: AppState) {
-    let mut out = state.out.subscribe();
-    let _ = state.events.send(Event::Sync);
+/// A client id from the page: 8–64 letters, digits, or dashes.
+fn valid_client_id(id: &str) -> bool {
+    (8..=64).contains(&id.len()) && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+}
+
+async fn ws_handler(
+    ws: WebSocketUpgrade,
+    Query(query): Query<HashMap<String, String>>,
+    State(state): State<AppState>,
+) -> Response {
+    // Pages without an id (older builds) get a game of their own per connection.
+    let id = query
+        .get("client")
+        .filter(|id| valid_client_id(id))
+        .cloned()
+        .unwrap_or_else(fresh_id);
+    ws.on_upgrade(move |socket| client(socket, state, id))
+}
+
+fn fresh_id() -> String {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    format!("anon-{nanos:x}-{}", COUNTER.fetch_add(1, Ordering::Relaxed))
+}
+
+fn error_json(message: &str) -> String {
+    serde_json::json!({ "type": "error", "message": message }).to_string()
+}
+
+async fn client(mut socket: WebSocket, state: AppState, id: String) {
+    let (events, mut out) = match state.join(&id) {
+        Ok(joined) => joined,
+        Err(message) => {
+            let _ = socket.send(Message::Text(error_json(message).into())).await;
+            return;
+        }
+    };
+    let _ = events.send(Event::Sync);
     loop {
         tokio::select! {
             incoming = socket.recv() => match incoming {
                 Some(Ok(Message::Text(text))) => match serde_json::from_str::<ClientMsg>(&text) {
                     Ok(msg) => {
-                        let _ = state.events.send(Event::Client(msg));
+                        let _ = events.send(Event::Client(msg));
                     }
                     Err(e) => {
                         eprintln!("bad message from the UI: {e}: {text}");
                         // Tell this tab instead of failing silently: usually the UI is
                         // newer than this running server.
-                        let reply = serde_json::json!({
-                            "type": "error",
-                            "message": "Andy did not understand that request. If you just updated Andy, close the Andy window and start it again.",
-                        });
-                        if socket.send(Message::Text(reply.to_string().into())).await.is_err() {
-                            return;
+                        let reply = error_json("Andy did not understand that request. If you just updated Andy, close the Andy window and start it again.");
+                        if socket.send(Message::Text(reply.into())).await.is_err() {
+                            break;
                         }
                     }
                 },
-                Some(Ok(Message::Close(_))) | None | Some(Err(_)) => return,
+                Some(Ok(Message::Close(_))) | None | Some(Err(_)) => break,
                 Some(Ok(_)) => {}
             },
             outgoing = out.recv() => match outgoing {
                 Ok(json) => {
                     if socket.send(Message::Text(json.into())).await.is_err() {
-                        return;
+                        break;
                     }
                 }
                 Err(broadcast::error::RecvError::Lagged(_)) => {
-                    let _ = state.events.send(Event::Sync);
+                    let _ = events.send(Event::Sync);
                 }
-                Err(broadcast::error::RecvError::Closed) => return,
+                Err(broadcast::error::RecvError::Closed) => break,
             },
         }
     }
+    state.leave(&id);
 }
 
 /// `relative` under the working directory, or under the executable's directory or
@@ -206,5 +356,19 @@ fn open_browser(url: &str) {
     };
     if result.is_err() {
         println!("Open {url} in your browser.");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn client_ids() {
+        assert!(valid_client_id("3f2a9c0d1e7b4a5f"));
+        assert!(valid_client_id(&fresh_id()));
+        assert!(!valid_client_id("short"));
+        assert!(!valid_client_id("../../etc/passwd-padding"));
+        assert!(!valid_client_id(&"x".repeat(65)));
     }
 }

@@ -550,9 +550,30 @@ function renderEval() {
 
 let socket: WebSocket | null = null;
 
+/** Identifies this browser's game on the server, so a reload resumes it. */
+const CLIENT_ID = (() => {
+  const key = 'andy.client';
+  try {
+    const saved = localStorage.getItem(key);
+    if (saved && /^[A-Za-z0-9-]{8,64}$/.test(saved)) return saved;
+  } catch {
+    /* storage unavailable: a fresh id per page load */
+  }
+  // getRandomValues works on plain-http LAN addresses (randomUUID does not).
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  const id = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  try {
+    localStorage.setItem(key, id);
+  } catch {
+    /* ignore */
+  }
+  return id;
+})();
+
 function connect() {
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-  const ws = new WebSocket(`${proto}://${location.host}/ws`);
+  const ws = new WebSocket(`${proto}://${location.host}/ws?client=${CLIENT_ID}`);
   socket = ws;
   ws.onopen = () => toast('');
   ws.onmessage = (e) => handle(JSON.parse(e.data) as ServerMsg);
