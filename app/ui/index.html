@@ -8,9 +8,8 @@
   </head>
   <body>
     <header class="topbar">
-      <h1>Andy</h1>
-      <span id="status" class="status"></span>
-      <button id="btn-new" class="primary">New game</button>
+      <div class="brand"><span class="brand-mark" aria-hidden="true"></span> Andy</div>
+      <span id="status" class="status" aria-live="polite"></span>
     </header>
 
     <main class="layout">
@@ -21,7 +20,7 @@
 
       <div class="board-col">
         <div class="player-row" id="row-top">
-          <span class="player-name"></span>
+          <div class="who"><span class="player-name"></span><span class="material"></span></div>
           <span class="clock"></span>
         </div>
         <div class="board-wrap">
@@ -31,33 +30,57 @@
           <div id="banner" class="banner" hidden></div>
         </div>
         <div class="player-row" id="row-bottom">
-          <span class="player-name"></span>
+          <div class="who"><span class="player-name"></span><span class="material"></span></div>
           <span class="clock"></span>
         </div>
       </div>
 
       <aside class="side">
-        <div id="thinking" class="thinking"></div>
-        <section id="review" class="review" hidden>
-          <div id="review-summary" class="review-summary"></div>
-          <div id="review-card" class="review-card"></div>
-          <svg id="review-graph" class="review-graph" viewBox="0 0 300 70" preserveAspectRatio="none"></svg>
-        </section>
-        <ol id="moves" class="moves"></ol>
-        <div class="controls">
-          <button id="btn-review" title="Explain every move of this game">Review game</button>
-          <button id="btn-move-now" title="Make Andy move now">Move now</button>
-          <button id="btn-takeback" title="Take back">Takeback</button>
-          <button id="btn-resign">Resign</button>
-          <button id="btn-flip" title="Flip board (F)">Flip</button>
-          <label class="toggle"><input type="checkbox" id="chk-eval" /> Eval bar</label>
+        <div class="panel">
+          <div class="panel-head">
+            <span id="game-info" class="game-info"></span>
+            <div id="thinking" class="thinking"></div>
+          </div>
+
+          <section id="review" class="review" hidden>
+            <div id="review-summary" class="review-summary"></div>
+            <div id="review-card" class="review-card"></div>
+            <svg id="review-graph" class="review-graph" viewBox="0 0 300 70" preserveAspectRatio="none"></svg>
+          </section>
+
+          <ol id="moves" class="moves"></ol>
+
+          <div id="viewing" class="viewing" hidden>
+            <span id="viewing-text"></span>
+            <span class="viewing-actions">
+              <button id="btn-play-here" class="small accent" title="Start a game from this position">Play from here</button>
+              <button id="btn-live" class="small" title="Back to the current position">Back to live</button>
+            </span>
+          </div>
+
+          <div class="actions">
+            <div class="action-row main">
+              <button id="btn-new" class="primary">New game</button>
+              <button id="btn-review" title="Explain every move of this game">Review game</button>
+            </div>
+            <button id="btn-saved" class="wide" hidden>↩ Back to the game you were reviewing</button>
+            <div class="action-row">
+              <button id="btn-move-now" title="Make Andy move now">Move now</button>
+              <button id="btn-takeback" title="Take back">Takeback</button>
+              <button id="btn-resign">Resign</button>
+              <span class="spacer"></span>
+              <button id="btn-flip" class="ghost" title="Flip board (F)">⇅ Flip</button>
+              <label class="toggle"><input type="checkbox" id="chk-eval" /> Eval</label>
+            </div>
+          </div>
         </div>
       </aside>
     </main>
 
     <dialog id="dlg-new">
       <form method="dialog" id="form-new">
-        <h2>New game</h2>
+        <h2 id="ng-title">New game</h2>
+        <p id="ng-context" class="context" hidden></p>
 
         <fieldset>
           <legend>Opponent</legend>

@@ -4,13 +4,13 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use andy_coach::{GameReview, ReviewOptions};
-use andy_engine::Book;
 use andy_engine::shakmaty::san::SanPlus;
 use andy_engine::shakmaty::uci::UciMove;
 use andy_engine::shakmaty::{Color, Position as _};
+use andy_engine::{Book, Rng};
 use andy_uci::{EngineMessage, Info, InfoScore};
 use serde::{Deserialize, Serialize};
 use tokio::sync::{broadcast, mpsc};
@@ -24,7 +24,14 @@ const PV_MOVES_SHOWN: usize = 8;
 /// Bumped whenever the browser <-> server messages change. The UI compares it with
 /// its own copy (`app/ui/src/protocol.ts`) and asks for a restart on a mismatch,
 /// which happens when a rebuilt UI is served by an older running server.
-pub const PROTOCOL_VERSION: u32 = 2;
+pub const PROTOCOL_VERSION: u32 = 3;
+
+/// Engine moves that come back faster than this (book moves, forced moves, ponder
+/// hits) are held back a little, so they feel like a quick human move rather than
+/// an instant premove. The actual pause is randomized within the range.
+const NATURAL_DELAY_MS: std::ops::Range<u64> = 450..1100;
+/// No artificial pause when the engine's clock is below this.
+const NO_DELAY_BELOW: Duration = Duration::from_secs(20);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EngineId {
@@ -53,7 +60,13 @@ impl EngineId {
 pub enum ClientMsg {
     NewGame {
         config: GameConfig,
+        /// Keep the current game to come back to (playing on from a reviewed
+        /// position). Only one game is kept: the original.
+        #[serde(default)]
+        keep_current: bool,
     },
+    /// Go back to the game kept by `NewGame { keep_current: true }`.
+    ReturnToSaved,
     Move {
         uci: String,
     },
@@ -90,6 +103,8 @@ enum ServerMsg<'a> {
         can_takeback: bool,
         /// A review is being computed.
         reviewing: bool,
+        /// A game was set aside to play on from one of its positions.
+        saved: bool,
     },
     /// Progress of the engine that is to move.
     Thinking {
@@ -150,6 +165,11 @@ pub enum Event {
         moves: Vec<String>,
         result: Result<GameReview, String>,
     },
+    /// A held-back engine move (see [`NATURAL_DELAY_MS`]) is due.
+    DelayedMove {
+        id: EngineId,
+        token: u64,
+    },
 }
 
 #[derive(Default)]
@@ -167,6 +187,11 @@ struct EngineSlot {
     predicted: Option<String>,
     /// While pondering: the human move the current search assumes.
     pondering_on: Option<String>,
+    /// When the engine started working on the move it will play (search start, or
+    /// the ponderhit).
+    thinking_since: Option<Instant>,
+    /// A best move being held back for a natural pace: (token, move).
+    pending: Option<(u64, String)>,
 }
 
 impl EngineSlot {
@@ -183,6 +208,11 @@ pub struct Session {
     eval_bar: bool,
     review: Option<ReviewRecord>,
     reviewing: bool,
+    /// The game (and its review) set aside while playing on from one of its
+    /// positions.
+    saved: Option<(Game, Option<ReviewRecord>)>,
+    rng: Rng,
+    next_token: u64,
     events: mpsc::UnboundedSender<Event>,
     out: broadcast::Sender<String>,
 }
@@ -202,6 +232,9 @@ impl Session {
             eval_bar: true,
             review: None,
             reviewing: false,
+            saved: None,
+            rng: Rng::from_time(),
+            next_token: 0,
             events,
             out,
         }
@@ -258,6 +291,14 @@ impl Session {
             }
             Event::Client(msg) => self.handle_client(msg, now).await,
             Event::Engine { id, msg } => self.handle_engine(id, msg, now).await,
+            Event::DelayedMove { id, token } => {
+                let slot = &mut self.slots[id.index()];
+                if slot.pending.as_ref().is_some_and(|(t, _)| *t == token)
+                    && let Some((_, best)) = slot.pending.take()
+                {
+                    self.play_engine_move(Some(best), now).await;
+                }
+            }
             Event::EngineExited(id) => {
                 self.slots[id.index()] = EngineSlot::default();
                 self.error("the engine process stopped unexpectedly");
@@ -268,11 +309,23 @@ impl Session {
 
     async fn handle_client(&mut self, msg: ClientMsg, now: Instant) {
         match msg {
-            ClientMsg::NewGame { config } => {
+            ClientMsg::NewGame {
+                config,
+                keep_current,
+            } => {
                 self.cancel_player_searches().await;
                 match Game::new(config, now) {
                     Ok(game) => {
-                        self.game = Some(game);
+                        let previous = self.game.replace(game);
+                        let previous_review = self.review.take();
+                        if !keep_current {
+                            self.saved = None;
+                        } else if self.saved.is_none()
+                            && let Some(mut previous) = previous
+                        {
+                            previous.pause_clocks(now);
+                            self.saved = Some((previous, previous_review));
+                        }
                         for id in [EngineId::White, EngineId::Black, EngineId::Analysis] {
                             if let Some(p) = &mut self.slots[id.index()].process {
                                 let _ = p.send("ucinewgame").await;
@@ -337,9 +390,23 @@ impl Session {
                 self.cancel_player_searches().await;
                 self.after_position_change(now).await;
             }
+            ClientMsg::ReturnToSaved => {
+                let Some((game, review)) = self.saved.take() else {
+                    return;
+                };
+                self.cancel_player_searches().await;
+                self.game = Some(game);
+                self.review = review;
+                self.after_position_change(now).await;
+                self.broadcast_review();
+            }
             ClientMsg::MoveNow => {
                 for color in [Color::White, Color::Black] {
                     let slot = &mut self.slots[EngineId::player(color).index()];
+                    if let Some((_, best)) = slot.pending.take() {
+                        self.play_engine_move(Some(best), now).await;
+                        return;
+                    }
                     if slot.wanted.is_some()
                         && slot.pondering_on.is_none()
                         && let Some(p) = &mut slot.process
@@ -393,17 +460,57 @@ impl Session {
                 }
                 slot.wanted = None;
                 slot.predicted = ponder;
-                let Some(game) = &mut self.game else { return };
-                let played = best
-                    .ok_or_else(|| "the engine returned no move".to_owned())
-                    .and_then(|m| game.play(&m, now));
-                if let Err(e) = played {
-                    self.error(&format!("engine move rejected: {e}"));
+                let spent = slot.thinking_since.map_or(Duration::MAX, |t| t.elapsed());
+                let pause = self.natural_pause(id).saturating_sub(spent);
+                match best {
+                    Some(best) if !pause.is_zero() => {
+                        // Too quick to look natural: hold the move back a moment.
+                        self.next_token += 1;
+                        let token = self.next_token;
+                        self.slots[id.index()].pending = Some((token, best));
+                        let events = self.events.clone();
+                        tokio::spawn(async move {
+                            tokio::time::sleep(pause).await;
+                            let _ = events.send(Event::DelayedMove { id, token });
+                        });
+                    }
+                    best => self.play_engine_move(best, now).await,
                 }
-                self.after_position_change(now).await;
             }
             _ => {}
         }
+    }
+
+    /// How long an engine move should take at least, given the engine's clock.
+    fn natural_pause(&mut self, id: EngineId) -> Duration {
+        let color = match id {
+            EngineId::White => Color::White,
+            EngineId::Black => Color::Black,
+            EngineId::Analysis => return Duration::ZERO,
+        };
+        let Some(game) = &self.game else {
+            return Duration::ZERO;
+        };
+        if game
+            .remaining(color, Instant::now())
+            .is_some_and(|left| left < NO_DELAY_BELOW)
+        {
+            return Duration::ZERO;
+        }
+        let span = NATURAL_DELAY_MS.end - NATURAL_DELAY_MS.start;
+        let ms = NATURAL_DELAY_MS.start + (self.rng.next_f64() * span as f64) as u64;
+        Duration::from_millis(ms)
+    }
+
+    async fn play_engine_move(&mut self, best: Option<String>, now: Instant) {
+        let Some(game) = &mut self.game else { return };
+        let played = best
+            .ok_or_else(|| "the engine returned no move".to_owned())
+            .and_then(|m| game.play(&m, now));
+        if let Err(e) = played {
+            self.error(&format!("engine move rejected: {e}"));
+        }
+        self.after_position_change(now).await;
     }
 
     /// Broadcasts the new state, then starts whatever should think next.
@@ -552,6 +659,7 @@ impl Session {
         let Some(p) = &mut slot.process else { return };
         if played.as_deref() == Some(predicted.as_str()) {
             let _ = p.send("ponderhit").await;
+            slot.thinking_since = Some(Instant::now());
         } else {
             let _ = p.send("stop").await;
             slot.wanted = None;
@@ -621,6 +729,7 @@ impl Session {
         slot.started += 1;
         slot.wanted = Some(slot.started);
         slot.turn = Some(turn);
+        slot.thinking_since = Some(Instant::now());
     }
 
     async fn cancel_player_searches(&mut self) {
@@ -628,6 +737,7 @@ impl Session {
             let slot = &mut self.slots[EngineId::player(color).index()];
             slot.pondering_on = None;
             slot.predicted = None;
+            slot.pending = None;
             if slot.wanted.take().is_some()
                 && let Some(p) = &mut slot.process
             {
@@ -694,7 +804,7 @@ impl Session {
             .into_iter()
             .find(|&c| {
                 let slot = &self.slots[EngineId::player(c).index()];
-                slot.wanted.is_some() && slot.pondering_on.is_none()
+                (slot.wanted.is_some() && slot.pondering_on.is_none()) || slot.pending.is_some()
             })
             .map(color_name)
     }
@@ -712,6 +822,7 @@ impl Session {
             thinking: self.thinking(),
             pondering: self.pondering(),
             reviewing: self.reviewing,
+            saved: self.saved.is_some(),
             can_takeback: self.game.as_ref().is_some_and(Game::can_take_back),
         });
     }

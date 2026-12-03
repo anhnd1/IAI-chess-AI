@@ -22,6 +22,8 @@ The app opens `http://127.0.0.1:7700` with these modes:
 - An optional eval bar.
 - Pondering: Andy thinks on your time.
 - Game review: every move is rated and explained in plain language (hanging pieces, missed wins, checkmate threats, forks, opening tips), with arrows for your move and the better one.
+- Play from here: try any position from a reviewed game against Andy, then go back to the game.
+- Material difference shown next to each player.
 
 The engine also works in any UCI chess GUI: point the GUI at `target/release/andy`.
 

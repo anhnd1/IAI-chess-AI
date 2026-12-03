@@ -2,7 +2,7 @@
 // Mirrors crates/app/src/session.rs and crates/app/src/game.rs.
 
 /** Must equal `PROTOCOL_VERSION` in crates/app/src/session.rs. */
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
 
 export type ColorName = 'white' | 'black';
 export type Player = 'human' | 'engine';
@@ -128,6 +128,8 @@ export type ServerMsg =
       pondering: boolean;
       can_takeback: boolean;
       reviewing: boolean;
+      /** A game was set aside to play on from one of its positions. */
+      saved: boolean;
     }
   | { type: 'review_progress'; done: number; total: number }
   | { type: 'review'; start_fen: string; plies: number; review: GameReview }
@@ -136,7 +138,8 @@ export type ServerMsg =
   | { type: 'error'; message: string };
 
 export type ClientMsg =
-  | { type: 'new_game'; config: GameConfig }
+  | { type: 'new_game'; config: GameConfig; keep_current?: boolean }
+  | { type: 'return_to_saved' }
   | { type: 'move'; uci: string }
   | { type: 'takeback' }
   | { type: 'resign' }

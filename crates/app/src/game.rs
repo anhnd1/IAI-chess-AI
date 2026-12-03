@@ -88,10 +88,14 @@ impl Clocks {
         }
     }
 
-    /// Charges the mover, adds the increment, and starts the opponent's clock.
+    /// Charges the mover, adds the increment, and starts the opponent's clock. The
+    /// first move of a game is made with the clocks stopped: it is free and starts
+    /// them.
     fn press(&mut self, mover: Color, now: Instant) {
-        let left = self.remaining(mover, mover, now);
-        self.remaining[Self::idx(mover)] = left + self.increment;
+        if self.running_since.is_some() {
+            let left = self.remaining(mover, mover, now);
+            self.remaining[Self::idx(mover)] = left + self.increment;
+        }
         self.running_since = Some(now);
     }
 
@@ -174,7 +178,8 @@ impl Game {
             } => Some(Clocks {
                 remaining: [Duration::from_millis(base_ms); 2],
                 increment: Duration::from_millis(increment_ms),
-                running_since: Some(now),
+                // Clocks start with the first move, not when the board appears.
+                running_since: None,
             }),
             TimeMode::Endless { .. } => None,
         };
@@ -299,6 +304,16 @@ impl Game {
         true
     }
 
+    /// Stops the clocks (when the game is set aside); the next move restarts them.
+    pub fn pause_clocks(&mut self, now: Instant) {
+        let turn = self.turn();
+        if let Some(clocks) = &mut self.clocks
+            && clocks.running_since.is_some()
+        {
+            clocks.stop(turn, now);
+        }
+    }
+
     pub fn resign(&mut self, color: Color, now: Instant) {
         if !self.is_over() {
             self.finish(
@@ -410,17 +425,38 @@ mod tests {
     }
 
     #[test]
+    fn clocks_wait_for_the_first_move() {
+        let t0 = Instant::now();
+        let mut game = Game::new(config(BLITZ, None), t0).unwrap();
+        let later = t0 + Duration::from_secs(3600);
+        assert!(!game.check_flag(later), "no flag before anyone moved");
+        assert_eq!(game.view(later).clock.unwrap().running, None);
+        assert_eq!(
+            game.remaining(Color::White, later),
+            Some(Duration::from_secs(60))
+        );
+        // The first move is free (no time charged, no increment) and starts Black's clock.
+        game.play("e2e4", later).unwrap();
+        assert_eq!(
+            game.remaining(Color::White, later),
+            Some(Duration::from_secs(60))
+        );
+        assert_eq!(game.view(later).clock.unwrap().running, Some("black"));
+    }
+
+    #[test]
     fn clocks_charge_the_mover_and_add_increment() {
         let t0 = Instant::now();
         let mut game = Game::new(config(BLITZ, None), t0).unwrap();
-        game.play("e2e4", t0 + Duration::from_secs(5)).unwrap();
+        game.play("e2e4", t0).unwrap();
+        game.play("e7e5", t0 + Duration::from_secs(5)).unwrap();
         let t1 = t0 + Duration::from_secs(7);
         assert_eq!(
-            game.remaining(Color::White, t1),
+            game.remaining(Color::Black, t1),
             Some(Duration::from_secs(56))
         );
         assert_eq!(
-            game.remaining(Color::Black, t1),
+            game.remaining(Color::White, t1),
             Some(Duration::from_secs(58))
         );
     }
@@ -429,16 +465,17 @@ mod tests {
     fn flag_falls() {
         let t0 = Instant::now();
         let mut game = Game::new(config(BLITZ, None), t0).unwrap();
+        game.play("e2e4", t0).unwrap();
         assert!(!game.check_flag(t0 + Duration::from_secs(59)));
         assert!(game.check_flag(t0 + Duration::from_secs(61)));
         assert_eq!(
             game.result,
             Some(GameResult {
-                winner: Some(Color::Black),
+                winner: Some(Color::White),
                 reason: Reason::Timeout
             })
         );
-        assert!(game.play("e2e4", t0 + Duration::from_secs(62)).is_err());
+        assert!(game.play("e7e5", t0 + Duration::from_secs(62)).is_err());
     }
 
     #[test]
@@ -453,6 +490,8 @@ mod tests {
 
         let mut game =
             Game::new(config(BLITZ, Some("4k3/8/8/8/8/8/8/R3K3 w - - 0 1")), t0).unwrap();
+        game.play("e1e2", t0).unwrap();
+        game.play("e8e7", t0).unwrap();
         // White flags against a bare king: draw.
         assert!(game.check_flag(t0 + Duration::from_secs(120)));
         assert_eq!(

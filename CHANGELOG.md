@@ -9,6 +9,11 @@
 - New `andy-coach` crate (review, static exchange evaluation, fact detection) and the `andy review <moves>` command.
 - LAN play: `andy-app --lan` (or `play-lan.cmd`) serves the local network and prints the address to share. Every browser gets its own game, with its own clocks and engines; a reload resumes it. Up to 16 games at once, and idle games are cleaned up after 30 minutes.
 - The page warns when it is newer than the running server, instead of buttons silently doing nothing.
+- Clocks start with the first move, not when the board appears; that first move is free.
+- Andy's instant moves (book, forced, correct predictions) come after a short, slightly random pause (about 0.5–1 s) so they feel natural; no pause when Andy's clock is low.
+- Material difference next to each player (extra pieces and +N), for any position on the board.
+- "Play from here": from any position you are reviewing or browsing, start a game vs Andy or two players; the original game is kept and one click brings it back.
+- Redesigned layout: New game and Review game side by side; one side panel with game info, review, moves, and grouped actions.
 
 ## v0.5 (2026-12-03)
 

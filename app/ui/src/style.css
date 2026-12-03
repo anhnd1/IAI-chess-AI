@@ -29,6 +29,10 @@
   box-sizing: border-box;
 }
 
+html {
+  overflow-x: clip;
+}
+
 body {
   margin: 0;
   background: var(--bg);
@@ -60,32 +64,62 @@ button.primary {
   color: var(--accent-text);
   font-weight: 600;
 }
+button.primary:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+button.small {
+  padding: 0.25em 0.7em;
+  font-size: 0.85rem;
+}
+button.accent {
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+button.ghost {
+  border-color: transparent;
+  background: transparent;
+}
 
 /* ------------------------------------------------------------------ layout */
 
 .topbar {
   display: flex;
   align-items: center;
-  gap: 16px;
-  padding: 10px 16px;
+  gap: 18px;
+  padding: 10px 20px;
   border-bottom: 1px solid var(--border);
+  background: var(--panel);
 }
-.topbar h1 {
-  margin: 0;
-  font-size: 1.3rem;
-  letter-spacing: 0.02em;
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 1.25rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+.brand-mark {
+  display: inline-block;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  /* A 2x2 board in the theme's colors. */
+  background: conic-gradient(var(--board-dark) 0 25%, var(--board-light) 0 50%, var(--board-dark) 0 75%, var(--board-light) 0);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12);
 }
 .status {
   flex: 1;
   color: var(--muted);
+  font-size: 0.95rem;
 }
 
 .layout {
   display: flex;
   justify-content: center;
   align-items: flex-start;
-  gap: 12px;
-  padding: 16px;
+  gap: 14px;
+  padding: 18px 16px;
 }
 
 .board-col {
@@ -98,6 +132,8 @@ button.primary {
   position: relative;
   width: var(--board-size);
   height: var(--board-size);
+  border-radius: 4px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18);
 }
 #board {
   width: 100%;
@@ -108,15 +144,39 @@ button.primary {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  height: 40px;
-  padding: 0 4px;
+  gap: 12px;
+  height: 42px;
+  padding: 0 2px;
+}
+.who {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
 }
 .player-name {
   font-weight: 600;
+  white-space: nowrap;
 }
 .player-row.to-move .player-name::before {
   content: '● ';
   color: var(--accent);
+}
+.material {
+  color: color-mix(in srgb, var(--text) 70%, transparent);
+  font-size: 1.25rem;
+  line-height: 1;
+  letter-spacing: -0.15em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.material .score {
+  letter-spacing: 0;
+  margin-left: 0.45em;
+  font-size: 0.9rem;
+  font-weight: 700;
+  vertical-align: 0.12em;
 }
 .clock {
   font-variant-numeric: tabular-nums;
@@ -140,20 +200,38 @@ button.primary {
   color: #fff;
 }
 
+/* The side panel is one card: game info, review, moves, then actions. */
 .side {
-  width: 300px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  margin-top: 46px;
+  width: 320px;
+  margin-top: 48px;
   height: var(--board-size);
 }
-
+.panel {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.panel-head {
+  padding: 10px 14px 8px;
+  border-bottom: 1px solid var(--border);
+}
+.game-info {
+  font-weight: 600;
+  font-size: 0.95rem;
+}
 .thinking {
-  min-height: 2.6em;
-  font-size: 0.85rem;
+  min-height: 1.3em;
+  margin-top: 2px;
+  font-size: 0.8rem;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .moves {
@@ -162,19 +240,19 @@ button.primary {
   padding: 6px 0;
   overflow-y: auto;
   list-style: none;
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: 8px;
 }
 .moves li {
   display: grid;
   grid-template-columns: 3em 1fr 1fr;
   align-items: center;
 }
+.moves li:nth-child(even) {
+  background: color-mix(in srgb, var(--text) 3%, transparent);
+}
 .moves li::before {
   content: attr(data-n);
   color: var(--muted);
-  padding-left: 10px;
+  padding-left: 12px;
   font-size: 0.85rem;
 }
 .ply {
@@ -192,6 +270,53 @@ button.primary {
 .ply.empty {
   cursor: default;
   color: var(--muted);
+}
+
+.viewing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 8px 14px;
+  border-top: 1px solid var(--border);
+  background: color-mix(in srgb, var(--accent) 8%, var(--panel));
+  font-size: 0.85rem;
+}
+.viewing[hidden] {
+  display: none;
+}
+.viewing-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 14px 12px;
+  border-top: 1px solid var(--border);
+}
+.action-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.action-row.main > button {
+  flex: 1;
+  padding: 0.6em 0.9em;
+}
+.action-row .spacer {
+  flex: 1;
+}
+button.wide {
+  width: 100%;
+}
+button.wide[hidden],
+button[hidden] {
+  display: none;
 }
 
 /* ------------------------------------------------------------------ review */
@@ -213,6 +338,8 @@ button.primary {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
 }
 .review-summary {
   display: grid;
@@ -235,7 +362,7 @@ button.primary {
   font-weight: 700;
 }
 .review-card {
-  background: var(--panel);
+  background: color-mix(in srgb, var(--text) 3%, var(--panel));
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 10px 12px;
@@ -309,12 +436,6 @@ button.primary {
 .moves .ply.cls-mistake .badge { color: var(--cls-mistake); }
 .moves .ply.cls-blunder .badge { color: var(--cls-blunder); }
 
-.controls {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
-}
 .toggle {
   display: inline-flex;
   align-items: center;
@@ -554,6 +675,16 @@ dialog .hint {
   font-size: 0.85rem;
   color: var(--muted);
 }
+dialog .context {
+  margin: -4px 0 12px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 12%, var(--panel));
+  font-size: 0.9rem;
+}
+dialog .context[hidden] {
+  display: none;
+}
 .dialog-actions {
   display: flex;
   justify-content: flex-end;
@@ -576,6 +707,10 @@ dialog .hint {
     margin-top: 0;
   }
   .moves {
+    min-height: 3em;
     max-height: 30vh;
+  }
+  .topbar {
+    padding: 8px 16px;
   }
 }

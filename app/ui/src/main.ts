@@ -46,6 +46,14 @@ const reviewEl = $<HTMLElement>('review');
 const reviewSummaryEl = $<HTMLDivElement>('review-summary');
 const reviewCardEl = $<HTMLDivElement>('review-card');
 const reviewGraphEl = document.getElementById('review-graph') as unknown as SVGSVGElement;
+const gameInfoEl = $<HTMLSpanElement>('game-info');
+const viewingEl = $<HTMLDivElement>('viewing');
+const viewingTextEl = $<HTMLSpanElement>('viewing-text');
+const btnPlayHere = $<HTMLButtonElement>('btn-play-here');
+const btnLive = $<HTMLButtonElement>('btn-live');
+const btnSaved = $<HTMLButtonElement>('btn-saved');
+const ngTitle = $<HTMLHeadingElement>('ng-title');
+const ngContext = $<HTMLParagraphElement>('ng-context');
 
 // ---------------------------------------------------------------- state
 
@@ -67,6 +75,12 @@ let reviewPlies = 0;
 let reviewOpen = false;
 let reviewing = false;
 let reviewProgress = '';
+/** The server holds a game set aside by "Play from here". */
+let savedGame = false;
+/** FEN of the position on the board right now (live, past, or reviewed). */
+let shownFen = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+/** Set while the new-game dialog starts from a chosen position. */
+let playFrom: { fen: string; label: string } | null = null;
 
 const arrowBrush: Record<MoveClass, string> = {
   book: 'paleGrey',
@@ -145,7 +159,14 @@ function humanColor(g: GameView): ColorName | null {
 }
 
 function renderBoard() {
+  drawBoard();
+  renderMaterial();
+  renderViewing();
+}
+
+function drawBoard() {
   if (!game) {
+    shownFen = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
     cg.set({ fen: 'start', lastMove: undefined, check: false, movable: { color: undefined, dests: new Map() } });
     return;
   }
@@ -156,6 +177,7 @@ function renderBoard() {
   if (reviewOpen && review && viewPly !== null && viewPly < reviewPlies) {
     const m = review.moves[viewPly];
     const before = viewPly === 0 ? g.start_fen : g.history[viewPly - 1].fen;
+    shownFen = before;
     const prev = viewPly > 0 ? g.history[viewPly - 1].uci : null;
     cg.set({
       fen: before,
@@ -177,6 +199,7 @@ function renderBoard() {
   const live = viewPly === null || viewPly === g.history.length - 1;
   if (!live && viewPly !== null) {
     const ply = g.history[viewPly];
+    shownFen = ply.fen;
     cg.set({
       fen: ply.fen,
       orientation,
@@ -186,6 +209,7 @@ function renderBoard() {
     });
     return;
   }
+  shownFen = g.fen;
   const humanToMove = (g.turn === 'white' ? g.white : g.black) === 'human' && !g.result;
   const dests = new Map<Key, Key[]>();
   if (humanToMove) for (const [from, tos] of Object.entries(g.dests)) dests.set(from as Key, tos as Key[]);
@@ -199,7 +223,107 @@ function renderBoard() {
   });
 }
 
+// ---------------------------------------------------------------- material
+
+const PIECE_VALUE: Record<string, number> = { q: 9, r: 5, b: 3, n: 3, p: 1 };
+// U+FE0E asks for the text (not emoji) form of the chess symbols.
+const PIECE_GLYPH: Record<string, string> = { q: '♛︎', r: '♜︎', b: '♝︎', n: '♞︎', p: '♟︎' };
+
+/** Pieces each side has beyond the other's, and White's lead in pawns (a display
+ *  tally of the FEN, like Lichess shows under the players). */
+function materialDiff(fen: string): { white: string; black: string; lead: number } {
+  const count = { white: new Map<string, number>(), black: new Map<string, number>() };
+  for (const ch of fen.split(' ')[0]) {
+    const role = ch.toLowerCase();
+    if (!(role in PIECE_VALUE)) continue;
+    const side = ch === role ? count.black : count.white;
+    side.set(role, (side.get(role) ?? 0) + 1);
+  }
+  let white = '';
+  let black = '';
+  let lead = 0;
+  for (const role of ['q', 'r', 'b', 'n', 'p']) {
+    const d = (count.white.get(role) ?? 0) - (count.black.get(role) ?? 0);
+    lead += d * PIECE_VALUE[role];
+    if (d > 0) white += PIECE_GLYPH[role].repeat(d);
+    if (d < 0) black += PIECE_GLYPH[role].repeat(-d);
+  }
+  return { white, black, lead };
+}
+
+function renderMaterial() {
+  const diff = materialDiff(shownFen);
+  for (const row of [rowTop, rowBottom]) {
+    const el = row.querySelector<HTMLSpanElement>('.material')!;
+    const color = row.dataset.color as ColorName | undefined;
+    el.replaceChildren();
+    if (!game || !color) continue;
+    el.textContent = color === 'white' ? diff.white : diff.black;
+    const ahead = color === 'white' ? diff.lead : -diff.lead;
+    if (ahead > 0) {
+      const score = document.createElement('span');
+      score.className = 'score';
+      score.textContent = `+${ahead}`;
+      el.append(score);
+    }
+    el.title = ahead > 0 ? `Ahead by ${ahead} in material` : '';
+  }
+}
+
 // ---------------------------------------------------------------- side panel
+
+function timeLabel(g: GameView): string {
+  if (g.time.kind === 'timed') {
+    return `${formatMinutes(g.time.base_ms)}+${g.time.increment_ms / 1000}`;
+  }
+  return g.time.think_ms ? `Endless · Andy thinks ${g.time.think_ms / 1000}s` : 'Endless';
+}
+
+function formatMinutes(ms: number): string {
+  const minutes = ms / 60000;
+  return Number.isInteger(minutes) ? String(minutes) : minutes.toFixed(1);
+}
+
+function renderGameInfo() {
+  if (!game) {
+    gameInfoEl.textContent = 'No game yet';
+    return;
+  }
+  const mode =
+    game.white === 'human' && game.black === 'human'
+      ? 'Two players'
+      : game.white === 'engine' && game.black === 'engine'
+        ? 'Andy vs Andy'
+        : 'You vs Andy';
+  const fromPosition = game.start_fen.split(' ')[0] !== 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR';
+  gameInfoEl.textContent = `${mode} · ${timeLabel(game)}${fromPosition ? ' · from a position' : ''}`;
+}
+
+/** The bar under the move list when the board shows something other than the
+ *  live position: what is shown, and "Play from here". */
+function renderViewing() {
+  if (!game) {
+    viewingEl.hidden = true;
+    return;
+  }
+  const g = game;
+  const pastLive = viewPly !== null && viewPly < g.history.length - 1;
+  if (reviewOpen) {
+    viewingTextEl.textContent =
+      viewPly === null || viewPly >= reviewPlies
+        ? 'Final position'
+        : `Before ${moveNumber(viewPly)} ${g.history[viewPly].san}`;
+  } else if (pastLive && viewPly !== null) {
+    viewingTextEl.textContent = `After ${moveNumber(viewPly)} ${g.history[viewPly].san}`;
+  }
+  viewingEl.hidden = !(reviewOpen || pastLive);
+  btnLive.hidden = reviewOpen;
+}
+
+function openPlayFromHere() {
+  playFrom = { fen: shownFen, label: viewingTextEl.textContent ?? '' };
+  openNewGame(playFrom);
+}
 
 function playerName(g: GameView, color: ColorName): string {
   const player = color === 'white' ? g.white : g.black;
@@ -220,6 +344,7 @@ function renderPlayers() {
     row.classList.toggle('to-move', !!game && !game.result && game.turn === color);
   }
   renderClocks();
+  renderMaterial();
 }
 
 function formatClock(ms: number): string {
@@ -439,8 +564,9 @@ function toggleReview() {
 }
 
 function renderAll() {
-  renderBoard();
   renderPlayers();
+  renderBoard();
+  renderGameInfo();
   renderMoves();
   renderBanner();
   renderControls();
@@ -502,16 +628,18 @@ function renderControls() {
     : reviewOpen
       ? 'Back to game'
       : 'Review game';
-  btnReview.classList.toggle('primary', !!game?.result && !reviewOpen && !reviewing);
+  btnReview.classList.toggle('accent', !!game?.result && !reviewOpen && !reviewing);
+  btnSaved.hidden = !savedGame;
+  const clocksWaiting = !!game?.clock && !game.clock.running && !game.result && game.history.length === 0;
   statusEl.textContent = !game
-    ? ''
+    ? 'Start a new game'
     : reviewOpen
       ? 'Game review'
       : game.result
-      ? 'Game over'
-      : thinking
-        ? 'Andy is thinking…'
-        : `${capitalize(game.turn)} to move${pondering ? ' · Andy is pondering' : ''}`;
+        ? 'Game over'
+        : thinking
+          ? 'Andy is thinking…'
+          : `${capitalize(game.turn)} to move${clocksWaiting ? ' · the clocks start with the first move' : ''}${pondering ? ' · Andy is pondering' : ''}`;
 }
 
 // ---------------------------------------------------------------- eval bar
@@ -604,6 +732,7 @@ function handle(msg: ServerMsg) {
       pondering = msg.pondering;
       canTakeback = msg.can_takeback;
       reviewing = msg.reviewing;
+      savedGame = msg.saved;
       clockStamp = performance.now();
       if (game && game.history.length !== previousPlies) viewPly = null;
       if (newGame && game) {
@@ -739,8 +868,18 @@ formNew.addEventListener('change', (e) => {
   syncDialog();
 });
 
-function openNewGame() {
+/** Opens the new-game dialog, optionally starting from a chosen position. */
+function openNewGame(from: { fen: string; label: string } | null = null) {
+  playFrom = from;
   loadSettings();
+  ngTitle.textContent = from ? 'Play from this position' : 'New game';
+  ngContext.hidden = !from;
+  if (from) {
+    const toMove = from.fen.split(' ')[1] === 'b' ? 'black' : 'white';
+    ngContext.textContent = `${from.label}: ${capitalize(toMove)} to move. The game you are on is kept; you can go back to it.`;
+    // Default to playing the side to move.
+    (formNew.elements.namedItem('side') as RadioNodeList).value = toMove;
+  }
   syncDialog();
   dlgNew.showModal();
 }
@@ -768,15 +907,24 @@ dlgNew.addEventListener('close', () => {
     config.time = { kind: 'timed', base_ms: Math.round(minutes * 60000), increment_ms: increment * 1000 };
   }
   const evalBox = formNew.elements.namedItem('evalbar') as HTMLInputElement;
+  const from = playFrom;
+  if (from) config.fen = from.fen;
+  playFrom = null;
   game = null; // treat the next state as a new game (orientation, eval reset)
   send({ type: 'eval_bar', enabled: evalBox.checked });
-  send({ type: 'new_game', config });
+  send({ type: 'new_game', config, keep_current: !!from });
 });
 
 // ---------------------------------------------------------------- controls
 
-$<HTMLButtonElement>('btn-new').onclick = openNewGame;
+$<HTMLButtonElement>('btn-new').onclick = () => openNewGame();
 btnReview.onclick = toggleReview;
+btnPlayHere.onclick = openPlayFromHere;
+btnLive.onclick = () => viewAt(null);
+btnSaved.onclick = () => {
+  game = null; // the restored game is a different game: reset orientation and eval
+  send({ type: 'return_to_saved' });
+};
 $<HTMLButtonElement>('btn-flip').onclick = flip;
 btnMoveNow.onclick = () => send({ type: 'move_now' });
 btnTakeback.onclick = () => send({ type: 'takeback' });
