@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/engine", "crates/uci", "crates/cli", "crates/app"]
+members = ["crates/engine", "crates/uci", "crates/cli", "crates/app", "crates/coach"]
 
 [workspace.package]
 version = "0.5.0-dev"
@@ -11,6 +11,7 @@ repository = "https://github.com/anhnd1/IAI-chess-AI"
 [workspace.dependencies]
 andy-engine = { path = "crates/engine" }
 andy-uci = { path = "crates/uci" }
+andy-coach = { path = "crates/coach" }
 
 [workspace.lints.rust]
 unsafe_code = "deny"

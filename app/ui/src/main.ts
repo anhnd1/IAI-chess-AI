@@ -4,8 +4,20 @@ import type { Key } from 'chessground/types';
 import 'chessground/assets/chessground.base.css';
 import 'chessground/assets/chessground.brown.css';
 import 'chessground/assets/chessground.cburnett.css';
+import type { DrawShape } from 'chessground/draw';
 import './style.css';
-import type { ClientMsg, ColorName, GameConfig, GameView, Reason, Score, ServerMsg } from './protocol';
+import { classLabel, classSymbol, explanation, standing } from './explain';
+import type {
+  ClientMsg,
+  ColorName,
+  GameConfig,
+  GameReview,
+  GameView,
+  MoveClass,
+  Reason,
+  Score,
+  ServerMsg,
+} from './protocol';
 
 // ---------------------------------------------------------------- elements
 
@@ -28,6 +40,11 @@ const btnResign = $<HTMLButtonElement>('btn-resign');
 const chkEval = $<HTMLInputElement>('chk-eval');
 const dlgNew = $<HTMLDialogElement>('dlg-new');
 const formNew = $<HTMLFormElement>('form-new');
+const btnReview = $<HTMLButtonElement>('btn-review');
+const reviewEl = $<HTMLElement>('review');
+const reviewSummaryEl = $<HTMLDivElement>('review-summary');
+const reviewCardEl = $<HTMLDivElement>('review-card');
+const reviewGraphEl = document.getElementById('review-graph') as unknown as SVGSVGElement;
 
 // ---------------------------------------------------------------- state
 
@@ -42,6 +59,23 @@ let viewPly: number | null = null;
 /** When the last clock snapshot arrived (performance.now()). */
 let clockStamp = 0;
 let lastEval: Score | null = null;
+/** The review of this game's first `reviewPlies` moves, if one was made. */
+let review: GameReview | null = null;
+let reviewPlies = 0;
+/** Review mode: the side panel explains moves and the board shows arrows. */
+let reviewOpen = false;
+let reviewing = false;
+let reviewProgress = '';
+
+const arrowBrush: Record<MoveClass, string> = {
+  book: 'paleGrey',
+  forced: 'paleGrey',
+  best: 'green',
+  good: 'paleBlue',
+  inaccuracy: 'yellow',
+  mistake: 'red',
+  blunder: 'red',
+};
 
 // ---------------------------------------------------------------- board
 
@@ -115,6 +149,30 @@ function renderBoard() {
     return;
   }
   const g = game;
+  cg.setAutoShapes([]);
+  // Review mode: the position *before* the selected move, with arrows for the move
+  // played and the engine's choice.
+  if (reviewOpen && review && viewPly !== null && viewPly < reviewPlies) {
+    const m = review.moves[viewPly];
+    const before = viewPly === 0 ? g.start_fen : g.history[viewPly - 1].fen;
+    const prev = viewPly > 0 ? g.history[viewPly - 1].uci : null;
+    cg.set({
+      fen: before,
+      orientation,
+      lastMove: prev ? ([prev.slice(0, 2), prev.slice(2, 4)] as Key[]) : undefined,
+      check: false,
+      movable: { color: undefined, dests: new Map() },
+    });
+    const arrow = (uci: string, brush: string): DrawShape => ({
+      orig: uci.slice(0, 2) as Key,
+      dest: uci.slice(2, 4) as Key,
+      brush,
+    });
+    const shapes = [arrow(m.uci, arrowBrush[m.class])];
+    if (m.best && m.best.uci[0] !== m.uci) shapes.push(arrow(m.best.uci[0], 'green'));
+    cg.setAutoShapes(shapes);
+    return;
+  }
   const live = viewPly === null || viewPly === g.history.length - 1;
   if (!live && viewPly !== null) {
     const ply = g.history[viewPly];
@@ -214,7 +272,19 @@ function renderMoves() {
     const span = document.createElement('span');
     span.className = 'ply';
     span.textContent = ply.san;
-    const current = viewPly === null ? i === history.length - 1 : i === viewPly;
+    const reviewed = review && i < reviewPlies ? review.moves[i] : null;
+    if (reviewed) {
+      span.classList.add(`cls-${reviewed.class}`);
+      span.title = classLabel[reviewed.class];
+      const symbol = classSymbol[reviewed.class];
+      if (symbol) {
+        const badge = document.createElement('span');
+        badge.className = 'badge';
+        badge.textContent = symbol;
+        span.append(badge);
+      }
+    }
+    const current = viewPly === null ? !reviewOpen && i === history.length - 1 : i === viewPly;
     span.classList.toggle('current', current);
     span.onclick = () => viewAt(i);
     li!.append(span);
@@ -231,10 +301,150 @@ function placeholder() {
 
 function viewAt(ply: number | null) {
   if (!game) return;
-  if (ply !== null && (ply < 0 || ply >= game.history.length - 1)) ply = null;
+  // In review mode every move can be selected (null = the final position);
+  // otherwise selecting the last move is the live position.
+  const limit = reviewOpen ? game.history.length : game.history.length - 1;
+  if (ply !== null && (ply < 0 || ply >= limit)) ply = null;
   viewPly = ply;
   renderBoard();
   renderMoves();
+  renderReview();
+}
+
+// ---------------------------------------------------------------- review
+
+function moveNumber(ply: number): string {
+  if (!game) return '';
+  const firstBlack = game.start_fen.split(' ')[1] === 'b';
+  const start = Number(game.start_fen.split(' ')[5] ?? '1');
+  const n = start + Math.floor((ply + (firstBlack ? 1 : 0)) / 2);
+  const white = firstBlack ? ply % 2 === 1 : ply % 2 === 0;
+  return white ? `${n}.` : `${n}...`;
+}
+
+function renderReview() {
+  reviewEl.hidden = !(reviewOpen && review && game);
+  if (reviewEl.hidden || !review || !game) return;
+  const g = game;
+  const r = review;
+
+  // Summary per side.
+  reviewSummaryEl.replaceChildren();
+  for (const color of ['white', 'black'] as const) {
+    const s = r[color];
+    const row = document.createElement('div');
+    row.className = 'summary-row';
+    const name = document.createElement('strong');
+    name.textContent = playerName(g, color);
+    const acc = document.createElement('span');
+    acc.className = 'accuracy';
+    acc.textContent = `${Math.round(s.accuracy)}%`;
+    acc.title = 'Accuracy';
+    const counts = document.createElement('span');
+    counts.className = 'counts';
+    for (const [cls, n] of [['blunder', s.blunders], ['mistake', s.mistakes], ['inaccuracy', s.inaccuracies]] as const) {
+      const c = document.createElement('span');
+      c.className = `count cls-${cls}`;
+      c.textContent = `${n} ${classSymbol[cls]}`;
+      c.title = `${n} × ${classLabel[cls]}`;
+      counts.append(c);
+    }
+    row.append(name, acc, counts);
+    reviewSummaryEl.append(row);
+  }
+
+  // Explanation of the selected move.
+  reviewCardEl.replaceChildren();
+  if (viewPly === null || viewPly >= reviewPlies) {
+    const p = document.createElement('p');
+    p.className = 'hint';
+    const errors = r.moves.filter((m) => m.class === 'mistake' || m.class === 'blunder').length;
+    p.textContent = errors
+      ? `Click a move, or use ← →, to see why it was good or bad. ${errors} big ${errors === 1 ? 'error is' : 'errors are'} marked with ? and ??.`
+      : 'Click a move, or use ← →, to see why it was good or bad.';
+    reviewCardEl.append(p);
+  } else {
+    const m = r.moves[viewPly];
+    const head = document.createElement('div');
+    head.className = `card-head cls-${m.class}`;
+    head.textContent = `${moveNumber(viewPly)} ${m.san}  ·  ${classLabel[m.class]}`;
+    reviewCardEl.append(head);
+    for (const line of explanation(m.class, m.facts)) {
+      const p = document.createElement('p');
+      p.textContent = line;
+      reviewCardEl.append(p);
+    }
+    if (m.best) {
+      const p = document.createElement('p');
+      p.className = 'best';
+      p.textContent = `Better: ${m.best.san[0]}`;
+      if (m.best.san.length > 1) p.title = m.best.san.join(' ');
+      reviewCardEl.append(p);
+    }
+    const after = document.createElement('p');
+    after.className = 'standing';
+    after.textContent = `After ${m.san}: ${standing(m.white_win, m.eval)}`;
+    reviewCardEl.append(after);
+  }
+
+  renderGraph(r);
+}
+
+/** White's winning chances over the game; click to jump to a move. */
+function renderGraph(r: GameReview) {
+  const W = 300;
+  const H = 70;
+  const values = [r.start_white_win, ...r.moves.map((m) => m.white_win)];
+  const n = Math.max(1, values.length - 1);
+  const x = (i: number) => (i / n) * W;
+  const y = (v: number) => H - (v / 100) * H;
+  const line = values.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
+  const svgNs = 'http://www.w3.org/2000/svg';
+  const el = (tag: string, attrs: Record<string, string>) => {
+    const e = document.createElementNS(svgNs, tag);
+    for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+    return e;
+  };
+  reviewGraphEl.replaceChildren(
+    el('rect', { x: '0', y: '0', width: String(W), height: String(H), class: 'graph-black' }),
+    el('polygon', { points: `0,${H} ${line} ${W},${H}`, class: 'graph-white' }),
+    el('line', { x1: '0', y1: String(H / 2), x2: String(W), y2: String(H / 2), class: 'graph-mid' }),
+  );
+  r.moves.forEach((m, i) => {
+    if (m.class === 'mistake' || m.class === 'blunder' || m.class === 'inaccuracy') {
+      reviewGraphEl.append(el('circle', { cx: x(i + 1).toFixed(1), cy: y(m.white_win).toFixed(1), r: '2.6', class: `dot cls-${m.class}` }));
+    }
+  });
+  if (viewPly !== null && viewPly < r.moves.length) {
+    const cx = x(viewPly + 1).toFixed(1);
+    reviewGraphEl.append(el('line', { x1: cx, y1: '0', x2: cx, y2: String(H), class: 'graph-cursor' }));
+  }
+  reviewGraphEl.onclick = (e) => {
+    const box = reviewGraphEl.getBoundingClientRect();
+    const i = Math.round(((e.clientX - box.left) / box.width) * n) - 1;
+    viewAt(Math.max(0, Math.min(r.moves.length - 1, i)));
+  };
+}
+
+function toggleReview() {
+  if (!game || reviewing) return;
+  if (review && reviewPlies === game.history.length) {
+    reviewOpen = !reviewOpen;
+    viewPly = null;
+    renderAll();
+  } else {
+    send({ type: 'review' });
+  }
+}
+
+function renderAll() {
+  renderBoard();
+  renderPlayers();
+  renderMoves();
+  renderBanner();
+  renderControls();
+  renderEval();
+  renderReview();
 }
 
 const reasonText: Record<Reason, string> = {
@@ -250,7 +460,7 @@ const reasonText: Record<Reason, string> = {
 
 function renderBanner() {
   const result = game?.result;
-  if (!game || !result) {
+  if (!game || !result || reviewOpen) {
     bannerEl.hidden = true;
     return;
   }
@@ -282,11 +492,21 @@ function renderControls() {
   btnTakeback.title = game?.clock ? 'No takebacks in timed games' : 'Take back';
   btnResign.disabled = !playing || !anyHuman;
   chkEval.checked = evalBarOn;
-  evalEl.hidden = !evalBarOn;
+  evalEl.hidden = !evalBarOn || reviewOpen;
   if (!thinking) thinkingEl.textContent = '';
+  const moves = game?.history.length ?? 0;
+  btnReview.disabled = !game || moves === 0 || reviewing;
+  btnReview.textContent = reviewing
+    ? `Analyzing… ${reviewProgress}`
+    : reviewOpen
+      ? 'Back to game'
+      : 'Review game';
+  btnReview.classList.toggle('primary', !!game?.result && !reviewOpen && !reviewing);
   statusEl.textContent = !game
     ? ''
-    : game.result
+    : reviewOpen
+      ? 'Game review'
+      : game.result
       ? 'Game over'
       : thinking
         ? 'Andy is thinking…'
@@ -357,6 +577,7 @@ function handle(msg: ServerMsg) {
       thinking = msg.thinking;
       pondering = msg.pondering;
       canTakeback = msg.can_takeback;
+      reviewing = msg.reviewing;
       clockStamp = performance.now();
       if (game && game.history.length !== previousPlies) viewPly = null;
       if (newGame && game) {
@@ -364,12 +585,14 @@ function handle(msg: ServerMsg) {
         lastEval = null;
       }
       if (game?.history.length === 0) lastEval = null;
-      renderBoard();
-      renderPlayers();
-      renderMoves();
-      renderBanner();
-      renderControls();
-      renderEval();
+      // A review only stays valid while its moves are still the game's moves.
+      if (!game || newGame || game.history.length < reviewPlies) {
+        review = null;
+        reviewPlies = 0;
+        reviewOpen = false;
+      }
+      if (reviewOpen && game && game.history.length !== reviewPlies) reviewOpen = false;
+      renderAll();
       if (firstState && !game) openNewGame();
       firstState = false;
       break;
@@ -385,6 +608,21 @@ function handle(msg: ServerMsg) {
       lastEval = msg.score;
       evalEl.title = `Depth ${msg.depth}: ${msg.pv.join(' ')}`;
       renderEval();
+      break;
+    case 'review_progress':
+      reviewProgress = `${msg.done}/${msg.total}`;
+      renderControls();
+      break;
+    case 'review':
+      if (!game || msg.start_fen !== game.start_fen || msg.plies > game.history.length) return;
+      review = msg.review;
+      reviewPlies = msg.plies;
+      reviewProgress = '';
+      if (msg.plies === game.history.length) {
+        reviewOpen = true;
+        viewPly = null;
+      }
+      renderAll();
       break;
     case 'error':
       toast(msg.message);
@@ -497,6 +735,7 @@ dlgNew.addEventListener('close', () => {
 // ---------------------------------------------------------------- controls
 
 $<HTMLButtonElement>('btn-new').onclick = openNewGame;
+btnReview.onclick = toggleReview;
 $<HTMLButtonElement>('btn-flip').onclick = flip;
 btnMoveNow.onclick = () => send({ type: 'move_now' });
 btnTakeback.onclick = () => send({ type: 'takeback' });
@@ -515,11 +754,13 @@ function flip() {
 document.addEventListener('keydown', (e) => {
   if (dlgNew.open || e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
   if (!game) return;
-  const last = game.history.length - 1;
-  const current = viewPly ?? last;
-  if (e.key === 'ArrowLeft') viewAt(Math.max(-1, current - 1) === -1 ? 0 : current - 1);
+  // Live view: "current" is the last move. Review: null is the final position,
+  // one step past the last move.
+  const current = viewPly ?? (reviewOpen ? game.history.length : game.history.length - 1);
+  if (e.key === 'ArrowLeft') viewAt(Math.max(0, current - 1));
   else if (e.key === 'ArrowRight') viewAt(current + 1);
   else if (e.key === 'f' || e.key === 'F') flip();
+  else if (e.key === 'Escape' && reviewOpen) toggleReview();
   else return;
   e.preventDefault();
 });

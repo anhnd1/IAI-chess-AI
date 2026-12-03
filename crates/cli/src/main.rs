@@ -5,6 +5,7 @@
 //!   andy bench [depth]           fixed-depth search over built-in positions
 //!   andy book <file> [fen]       list book moves for a position
 //!   andy search <depth> [fen]    search a position, printing each iteration
+//!   andy review <uci moves...>   review a game from the start position
 //!   andy perft <depth> [fen]     count legal move paths
 //!   andy divide <depth> [fen]    perft split per root move
 
@@ -27,6 +28,7 @@ fn main() -> ExitCode {
         Some("bench") => run_bench(&args[1..]),
         Some("book") => run_book(&args[1..]),
         Some("search") => run_search(&args[1..]),
+        Some("review") => run_review(&args[1..]),
         Some(cmd @ ("perft" | "divide")) => run_perft(cmd, &args[1..]),
         Some("--version" | "-V") => {
             println!("andy {}", env!("CARGO_PKG_VERSION"));
@@ -90,6 +92,36 @@ fn run_book(args: &[String]) -> Result<(), String> {
     for (m, w) in moves {
         let share = f64::from(w) * 100.0 / f64::from(total.max(1));
         println!("{:6} {:6} {:5.1}%", uci_move(&m), w, share);
+    }
+    Ok(())
+}
+
+/// `andy review <uci moves...>`: classify and explain every move of a game.
+fn run_review(moves: &[String]) -> Result<(), String> {
+    let review = andy_coach::review_game(None, moves, None, &Default::default(), |done, total| {
+        eprint!("\ranalyzing {done}/{total}");
+    })?;
+    eprintln!();
+    for m in &review.moves {
+        let number = m.ply / 2 + 1;
+        let dots = if m.color == "white" { "." } else { "..." };
+        let best = m
+            .best
+            .as_ref()
+            .map(|b| format!("  best {}", b.san.join(" ")))
+            .unwrap_or_default();
+        println!(
+            "{number}{dots} {:8} {:11} {:?}{best}",
+            m.san,
+            format!("{:?}", m.class),
+            m.facts
+        );
+    }
+    for (side, s) in [("White", &review.white), ("Black", &review.black)] {
+        println!(
+            "{side}: accuracy {:.0}%, {} blunders, {} mistakes, {} inaccuracies",
+            s.accuracy, s.blunders, s.mistakes, s.inaccuracies
+        );
     }
     Ok(())
 }

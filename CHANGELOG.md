@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Game review, aimed at beginners:
+  - Every move is classified (book, best, good, inaccuracy, mistake, blunder), with accuracy per side and a winning-chances graph.
+  - Moves are explained in plain language, using facts the engine backs up: hanging pieces, material lost or missed, allowed or missed checkmates, forks, and opening principles.
+  - On the board, the played move and the better move are shown as arrows.
+- New `andy-coach` crate (review, static exchange evaluation, fact detection) and the `andy review <moves>` command.
+
 ## v0.5 (2026-12-03)
 
 - Restart as a Rust workspace (`andy-engine`, `andy-uci`, `andy`). The Python version is frozen on branch `legacy` / tag `v0.0`.

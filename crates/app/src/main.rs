@@ -101,7 +101,11 @@ async fn run() -> Result<(), String> {
 
     let (events_tx, events_rx) = mpsc::unbounded_channel();
     let (out_tx, _) = broadcast::channel(1024);
-    tokio::spawn(Session::new(engine_path, events_tx.clone(), out_tx.clone()).run(events_rx));
+    // The opening book marks "book" moves in reviews; reviews work without it.
+    let book = andy_engine::Book::open(find_upwards(&exe_dir, "assets/books/final-book.bin"))
+        .ok()
+        .map(std::sync::Arc::new);
+    tokio::spawn(Session::new(engine_path, book, events_tx.clone(), out_tx.clone()).run(events_rx));
     let ticker = events_tx.clone();
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(CLOCK_TICK);

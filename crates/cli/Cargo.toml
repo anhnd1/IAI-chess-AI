@@ -13,6 +13,7 @@ path = "src/main.rs"
 [dependencies]
 andy-engine.workspace = true
 andy-uci.workspace = true
+andy-coach.workspace = true
 
 [lints]
 workspace = true

@@ -21,6 +21,7 @@ The app opens `http://127.0.0.1:7700` with these modes:
 - Timed games (presets or custom, with increment) or endless games with a think-time setting and a "Move now" button.
 - An optional eval bar.
 - Pondering: Andy thinks on your time.
+- Game review: every move is rated and explained in plain language (hanging pieces, missed wins, checkmate threats, forks, opening tips), with arrows for your move and the better one.
 
 The engine also works in any UCI chess GUI: point the GUI at `target/release/andy`.
 
@@ -30,6 +31,7 @@ The engine also works in any UCI chess GUI: point the GUI at `target/release/and
 cargo test --workspace
 andy bench                   # fixed-depth search signature + speed
 andy search <depth> [fen]    # search a position and print each iteration
+andy review <uci moves...>   # rate and explain every move of a game
 andy perft <depth> [fen]     # move generation check (also: divide)
 andy book <file> [fen]       # list opening book moves
 ```
@@ -39,6 +41,7 @@ andy book <file> [fen]       # list opening book moves
 | Path | Contents |
 |---|---|
 | `crates/engine` | `andy-engine`: rules via [shakmaty](https://crates.io/crates/shakmaty), evaluation, search, transposition table, time management, Polyglot book |
+| `crates/coach` | `andy-coach`: game review, move classification, explanations |
 | `crates/uci` | `andy-uci`: UCI protocol parsing (both directions) |
 | `crates/cli` | `andy`: the engine binary |
 | `crates/app` | `andy-app`: game/clock/engine backend and local web server |

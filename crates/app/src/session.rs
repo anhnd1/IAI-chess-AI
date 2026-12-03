@@ -3,8 +3,11 @@
 //! are broadcast to every connected browser tab.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Instant;
 
+use andy_coach::{GameReview, ReviewOptions};
+use andy_engine::Book;
 use andy_engine::shakmaty::san::SanPlus;
 use andy_engine::shakmaty::uci::UciMove;
 use andy_engine::shakmaty::{Color, Position as _};
@@ -43,12 +46,20 @@ impl EngineId {
 #[derive(Debug, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ClientMsg {
-    NewGame { config: GameConfig },
-    Move { uci: String },
+    NewGame {
+        config: GameConfig,
+    },
+    Move {
+        uci: String,
+    },
     Takeback,
     Resign,
     MoveNow,
-    EvalBar { enabled: bool },
+    EvalBar {
+        enabled: bool,
+    },
+    /// Analyze and explain every move played so far.
+    Review,
 }
 
 /// A score from White's point of view.
@@ -71,6 +82,8 @@ enum ServerMsg<'a> {
         /// An engine is pondering on the human's time.
         pondering: bool,
         can_takeback: bool,
+        /// A review is being computed.
+        reviewing: bool,
     },
     /// Progress of the engine that is to move.
     Thinking {
@@ -87,9 +100,26 @@ enum ServerMsg<'a> {
         depth: u32,
         pv: Vec<String>,
     },
+    ReviewProgress {
+        done: usize,
+        total: usize,
+    },
+    /// A finished review of the game's first `plies` moves from `start_fen`.
+    Review {
+        start_fen: &'a str,
+        plies: usize,
+        review: &'a GameReview,
+    },
     Error {
         message: &'a str,
     },
+}
+
+/// The input and result of a review, kept so new tabs can be sent it.
+struct ReviewRecord {
+    start_fen: String,
+    moves: Vec<String>,
+    review: Arc<GameReview>,
 }
 
 pub enum Event {
@@ -103,6 +133,15 @@ pub enum Event {
     Tick,
     /// A browser tab connected and needs the current state.
     Sync,
+    ReviewProgress {
+        done: usize,
+        total: usize,
+    },
+    ReviewDone {
+        start_fen: String,
+        moves: Vec<String>,
+        result: Result<GameReview, String>,
+    },
 }
 
 #[derive(Default)]
@@ -130,9 +169,12 @@ impl EngineSlot {
 
 pub struct Session {
     engine_path: PathBuf,
+    book: Option<Arc<Book>>,
     game: Option<Game>,
     slots: [EngineSlot; 3],
     eval_bar: bool,
+    review: Option<ReviewRecord>,
+    reviewing: bool,
     events: mpsc::UnboundedSender<Event>,
     out: broadcast::Sender<String>,
 }
@@ -140,14 +182,18 @@ pub struct Session {
 impl Session {
     pub fn new(
         engine_path: PathBuf,
+        book: Option<Arc<Book>>,
         events: mpsc::UnboundedSender<Event>,
         out: broadcast::Sender<String>,
     ) -> Self {
         Self {
             engine_path,
+            book,
             game: None,
             slots: Default::default(),
             eval_bar: true,
+            review: None,
+            reviewing: false,
             events,
             out,
         }
@@ -162,7 +208,32 @@ impl Session {
     async fn handle(&mut self, event: Event) {
         let now = Instant::now();
         match event {
-            Event::Sync => self.broadcast_state(),
+            Event::Sync => {
+                self.broadcast_state();
+                self.broadcast_review();
+            }
+            Event::ReviewProgress { done, total } => {
+                self.send(&ServerMsg::ReviewProgress { done, total });
+            }
+            Event::ReviewDone {
+                start_fen,
+                moves,
+                result,
+            } => {
+                self.reviewing = false;
+                match result {
+                    Ok(review) => {
+                        self.review = Some(ReviewRecord {
+                            start_fen,
+                            moves,
+                            review: Arc::new(review),
+                        });
+                        self.broadcast_review();
+                    }
+                    Err(e) => self.error(&format!("review failed: {e}")),
+                }
+                self.broadcast_state();
+            }
             Event::Tick => {
                 if let Some(game) = &mut self.game
                     && game.check_flag(now)
@@ -264,6 +335,7 @@ impl Session {
                     }
                 }
             }
+            ClientMsg::Review => self.start_review().await,
             ClientMsg::EvalBar { enabled } => {
                 self.eval_bar = enabled;
                 if enabled {
@@ -339,6 +411,66 @@ impl Session {
             self.start_ponder().await;
         }
         self.broadcast_state();
+    }
+
+    /// Reviews the moves played so far on a blocking thread (it is CPU-bound),
+    /// streaming progress. The analysis engine is paused meanwhile.
+    async fn start_review(&mut self) {
+        if self.reviewing {
+            return;
+        }
+        let Some(game) = &self.game else { return };
+        let (start_fen, moves) = game.uci_position();
+        if moves.is_empty() {
+            self.error("there are no moves to review yet");
+            return;
+        }
+        if self
+            .review
+            .as_ref()
+            .is_some_and(|r| r.start_fen == start_fen && r.moves == moves)
+        {
+            self.broadcast_review();
+            return;
+        }
+        self.stop_analysis().await;
+        self.reviewing = true;
+        self.broadcast_state();
+        let events = self.events.clone();
+        let book = self.book.clone();
+        tokio::task::spawn_blocking(move || {
+            let progress_events = events.clone();
+            let result = andy_coach::review_game(
+                Some(&start_fen),
+                &moves,
+                book.as_deref(),
+                &ReviewOptions::default(),
+                |done, total| {
+                    let _ = progress_events.send(Event::ReviewProgress { done, total });
+                },
+            );
+            let _ = events.send(Event::ReviewDone {
+                start_fen,
+                moves,
+                result,
+            });
+        });
+    }
+
+    /// Sends the stored review if it still matches the game on the board.
+    fn broadcast_review(&self) {
+        let (Some(record), Some(game)) = (&self.review, &self.game) else {
+            return;
+        };
+        let (start_fen, moves) = game.uci_position();
+        if record.start_fen != start_fen || !moves.starts_with(&record.moves) {
+            return;
+        }
+        self.send(&ServerMsg::Review {
+            start_fen: &record.start_fen,
+            plies: record.moves.len(),
+            review: &record.review,
+        });
     }
 
     /// The `go` command for the side to move in `game`, optionally pondering.
@@ -565,6 +697,7 @@ impl Session {
             eval_bar: self.eval_bar,
             thinking: self.thinking(),
             pondering: self.pondering(),
+            reviewing: self.reviewing,
             can_takeback: self.game.as_ref().is_some_and(Game::can_take_back),
         });
     }

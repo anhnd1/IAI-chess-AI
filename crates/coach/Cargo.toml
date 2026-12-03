@@ -1,0 +1,14 @@
+[package]
+name = "andy-coach"
+description = "Game review and move explanations on top of the Andy engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+andy-engine.workspace = true
+serde = { version = "1", features = ["derive"] }
+
+[lints]
+workspace = true

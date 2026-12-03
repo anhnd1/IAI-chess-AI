@@ -38,8 +38,14 @@
 
       <aside class="side">
         <div id="thinking" class="thinking"></div>
+        <section id="review" class="review" hidden>
+          <div id="review-summary" class="review-summary"></div>
+          <div id="review-card" class="review-card"></div>
+          <svg id="review-graph" class="review-graph" viewBox="0 0 300 70" preserveAspectRatio="none"></svg>
+        </section>
         <ol id="moves" class="moves"></ol>
         <div class="controls">
+          <button id="btn-review" title="Explain every move of this game">Review game</button>
           <button id="btn-move-now" title="Make Andy move now">Move now</button>
           <button id="btn-takeback" title="Take back">Takeback</button>
           <button id="btn-resign">Resign</button>
