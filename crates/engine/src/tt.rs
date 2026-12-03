@@ -1,7 +1,7 @@
 //! Transposition table: a fixed-size cache of search results keyed by Zobrist key.
 //!
-//! Fixes L2/L10: the table has a bounded size, verifies the full key on every probe,
-//! stores the best move for move ordering, and normalizes mate scores by ply.
+//! The table has a bounded size, verifies the full key on every probe, stores the
+//! best move for move ordering, and normalizes mate scores by ply.
 
 use shakmaty::Move;
 

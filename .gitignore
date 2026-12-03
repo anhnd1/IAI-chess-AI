@@ -1,3 +1,8 @@
+# Local development notes
+/.docs/
+/CLAUDE.md
+/.claude/
+
 # Rust
 /target/
 **/*.rs.bk

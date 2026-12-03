@@ -1,14 +1,13 @@
 //! Search: fail-soft negamax alpha-beta with iterative deepening.
 //!
-//! Ported from v0.0 with its defects fixed:
 //! - quiescence orders captures, includes queen promotions, and searches all evasions
-//!   when in check (L9); the main search extends checks instead of stopping in check (L3)
-//! - repetitions, the fifty-move rule, and insufficient material are draws (L6)
-//! - mate scores count plies, so shorter mates score higher (L5)
-//! - a bounded, key-verified transposition table supplies the move searched first (L2, L10)
-//! - killers are indexed by ply; history uses bonus/malus with gravity and is aged (L8, L11)
-//! - null-move pruning has a zugzwang guard and an exact key (L1, L4)
-//! - the clock is checked inside the search (L12); all state lives in [`Searcher`] (L15)
+//!   when in check; the main search extends checks instead of stopping in check
+//! - repetitions, the fifty-move rule, and insufficient material are draws
+//! - mate scores count plies, so shorter mates score higher
+//! - a bounded, key-verified transposition table supplies the move searched first
+//! - killers are indexed by ply; history uses bonus/malus with gravity and is aged
+//! - null-move pruning has a zugzwang guard
+//! - the clock is checked inside the search; all state lives in [`Searcher`]
 
 use std::fmt;
 use std::sync::Arc;
@@ -373,7 +372,7 @@ impl Searcher {
             return evaluate(pos.chess());
         }
 
-        // Check extension: never stop the search while in check (L3).
+        // Check extension: never stop the search while in check.
         let depth = if in_check { depth + 1 } else { depth };
         if depth == 0 {
             return self.qsearch(pos, ply, alpha, beta);

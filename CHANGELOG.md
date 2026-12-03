@@ -6,15 +6,15 @@
 - Chess rules via shakmaty, with perft verified against the standard suite.
 - `andy perft` / `andy divide` commands.
 - `Position`: game history, Polyglot-compatible Zobrist keys (castling and en passant included), threefold, 50-move, stalemate, insufficient material, and checkmate detection.
-- Evaluation: legacy piece-square tables with a smooth phase taper (fixes L7). Fixed the legacy White tables' rank 4/5 mix-up (L17).
+- Evaluation: legacy piece-square tables with a smooth phase taper. Fixed the v0.0 White tables' rank 4/5 mix-up.
 - Search: fail-soft alpha-beta with iterative deepening, PV, mate-distance scores, depth/node/time limits, stop flag. `andy search <depth> [fen]`.
-- Search fixes for the remaining legacy defects:
-  - quiescence with MVV-LVA and in-check evasions (L9), and a check extension (L3)
-  - repetition, fifty-move, and insufficient-material draws in the search (L6)
-  - a bounded, key-verified transposition table with mate normalization, whose move is searched first (L2, L10)
-  - killers by ply and history with gravity (L8, L11)
-  - null move with a zugzwang guard and an exact key (L1, L4)
-  - clock-based time management with soft and hard limits (L12)
+- Search fixes over v0.0:
+  - quiescence with MVV-LVA and in-check evasions, and a check extension
+  - repetition, fifty-move, and insufficient-material draws in the search
+  - a bounded, key-verified transposition table with mate normalization, whose move is searched first
+  - killers by ply and history with gravity
+  - null move with a zugzwang guard and an exact key
+  - clock-based time management with soft and hard limits
 - Polyglot book with `Best`, `Weighted`, and `Varied` modes (default `Varied`, variety 50).
 - UCI protocol (`andy` with no arguments), with options for Hash, Move Overhead, and the book settings (OwnBook, BookFile, BookMode, BookVariety, BookMaxPly), plus Seed.
 - `andy bench`, `andy book`, and `tools/selfplay.py`.

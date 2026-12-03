@@ -74,7 +74,7 @@ fn threefold_repetition() {
     assert_eq!(pos.game_end(), draw(Termination::ThreefoldRepetition));
 }
 
-/// Catches L2: same piece placement but different castling rights is a different
+/// Same piece placement but different castling rights is a different
 /// position, so it must not count as a repetition.
 #[test]
 fn castling_rights_are_part_of_repetition() {
@@ -127,7 +127,7 @@ fn fifty_move_rule_but_mate_takes_precedence() {
     );
 }
 
-/// Catches L1: the legacy null-move key dropped the piece on a1.
+/// The key after a null move must equal the key computed from scratch.
 #[test]
 fn null_move_key_is_exact() {
     let mut pos = Position::startpos();
@@ -140,7 +140,7 @@ fn null_move_key_is_exact() {
     assert_eq!(pos.key(), before);
 }
 
-/// The null-move zugzwang guard (L4) relies on this.
+/// The null-move zugzwang guard relies on this.
 #[test]
 fn non_pawn_material() {
     let pos = Position::from_fen("8/5k2/3p4/1p1Pp2p/pP2Pp1P/P4P1K/8/8 w - - 0 1").unwrap();

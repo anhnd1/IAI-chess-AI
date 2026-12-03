@@ -2,7 +2,7 @@
 
 Andy is a chess engine and chess app written in Rust. It's a rewrite of an older Python project. That version (pygame + python-chess) is preserved on the [`legacy`](../../tree/legacy) branch and tagged `v0.0`.
 
-**Status:** v0.5 in progress. The engine (alpha-beta search, transposition table, quiescence, time management, opening book, UCI) and a browser-based app are playable. See the [roadmap](.docs/ROADMAP.md).
+**Status:** v0.5. The engine (alpha-beta search, transposition table, quiescence, time management, opening book, pondering, UCI) and a browser-based app are playable.
 
 ## Play
 
@@ -43,9 +43,8 @@ andy book <file> [fen]       # list opening book moves
 | `crates/cli` | `andy`: the engine binary |
 | `crates/app` | `andy-app`: game/clock/engine backend and local web server |
 | `app/ui` | Browser UI (TypeScript, [chessground](https://github.com/lichess-org/chessground)) |
-| `assets/` | Opening book (with its license note) |
+| `assets/` | Opening book |
 | `tools/` | `selfplay.py` stress test |
-| `.docs/` | Roadmap and design notes |
 
 ## License
 

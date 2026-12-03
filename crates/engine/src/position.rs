@@ -151,9 +151,8 @@ impl Position {
     }
 
     /// Passes the turn (a null move) for null-move pruning. Must not be called while
-    /// in check. The key is recomputed from scratch, which keeps it exact (the legacy
-    /// incremental null-move key was corrupt: L1). The halfmove clock is reset so
-    /// repetition detection never looks across a null move.
+    /// in check. The key is recomputed from scratch, which keeps it exact. The
+    /// halfmove clock is reset so repetition detection never looks across a null move.
     pub fn play_null(&mut self) {
         let mut setup = self.chess().to_setup(EnPassantMode::Legal);
         setup.swap_turn();
@@ -166,7 +165,7 @@ impl Position {
     }
 
     /// Whether `color` has any piece besides pawns and the king. Null-move pruning
-    /// is unsound without it (zugzwang in pawn endings: L4).
+    /// is unsound without it (zugzwang in pawn endings).
     pub fn has_non_pawn_material(&self, color: Color) -> bool {
         let board = self.chess().board();
         let pieces = board.knights() | board.bishops() | board.rooks() | board.queens();

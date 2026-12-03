@@ -1,8 +1,8 @@
 //! Static evaluation: tapered piece-square tables.
 //!
 //! The middlegame and endgame scores are blended linearly by game phase
-//! (knight/bishop = 1, rook = 2, queen = 4; 24 = all pieces on board). This replaces
-//! the legacy hard switch at a material threshold (defect L7).
+//! (knight/bishop = 1, rook = 2, queen = 4; 24 = all pieces on board), so the score
+//! never jumps when material crosses a threshold.
 
 use shakmaty::{Chess, Color, Position as _, Role};
 
@@ -79,8 +79,8 @@ mod tests {
         assert_eq!(evaluate(&Chess::default()), 0);
     }
 
-    /// Catches L17: the legacy White tables had ranks 4/5 unswapped, so a piece and its
-    /// mirror image were valued differently.
+    /// A position and its color-mirrored image must score the same for the side to
+    /// move; this catches tables that are not mirrored correctly.
     #[test]
     fn color_mirror_symmetry() {
         for fen in POSITIONS {
@@ -89,8 +89,8 @@ mod tests {
         }
     }
 
-    /// Catches L7: removing one pawn (no phase change) must change the score by that
-    /// pawn's own blended value only, never by revaluing the whole board.
+    /// Removing one pawn (no phase change) must change the score by that pawn's own
+    /// blended value only, never by revaluing the whole board.
     #[test]
     fn removing_a_pawn_changes_only_its_own_value() {
         // White pawn on e4 (index e4 ^ 56 in the tables); phase = 2 * (R 2 + B 1 + Q 4) = 14.

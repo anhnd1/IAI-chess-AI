@@ -2,8 +2,7 @@
 //!
 //! Each table is laid out as seen from White: the first row is rank 8, the last row
 //! rank 1. Index with `sq ^ 56` for White pieces and `sq` for Black pieces.
-//! Generated from the legacy `B*` tables; the legacy `W*` tables had ranks 4 and 5
-//! unswapped (defect L17) and are not used.
+//! Generated from v0.0's Black tables (its White tables had ranks 4 and 5 unswapped).
 //!
 //! Order: pawn, knight, bishop, rook, queen, king (`Role as usize - 1`).
 

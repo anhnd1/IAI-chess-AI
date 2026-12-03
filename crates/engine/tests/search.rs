@@ -43,7 +43,7 @@ fn finds_mate_in_two() {
     assert_eq!(r.score, Score::Mate(2));
 }
 
-/// Catches L5: with flat mate scores every mate looks the same. Here Qg7# mates at
+/// With flat mate scores every mate looks the same. Here Qg7# mates at
 /// once while slower mates exist too; the shortest must be preferred.
 #[test]
 fn prefers_the_shortest_mate() {
@@ -67,7 +67,7 @@ fn terminal_roots() {
     assert_eq!((r.best_move, r.score), (None, Score::Mate(0)), "checkmated");
 }
 
-/// Catches L9 / the horizon effect: at depth 1 without quiescence, Qxd5 wins a pawn;
+/// The horizon effect: at depth 1 without quiescence, Qxd5 wins a pawn;
 /// with quiescence it is seen to lose the queen to exd5.
 #[test]
 fn quiescence_sees_the_recapture() {
@@ -75,7 +75,7 @@ fn quiescence_sees_the_recapture() {
     assert_ne!(uci(r.best_move), "d1d5");
 }
 
-/// Catches L6: the legacy search ignored threefold repetition. Black is a queen
+/// Threefold repetition is a draw inside the search. Black is a queen
 /// down; Ng8 repeats the position a third time, which the search must see as a draw.
 #[test]
 fn seeks_a_repetition_when_losing() {
@@ -102,7 +102,7 @@ fn avoids_a_repetition_when_winning() {
     assert!(matches!(r.score, Score::Cp(cp) if cp > 500));
 }
 
-/// Catches L3: a check on the last ply must be resolved, not statically evaluated.
+/// A check on the last ply must be resolved, not statically evaluated.
 /// The legacy engine scored Qh7+ by its static eval and missed Kxh7.
 #[test]
 fn resolves_a_check_at_the_horizon() {
@@ -117,7 +117,7 @@ fn depth_is_counted_from_the_root() {
     assert_eq!(r.pv.len(), 1);
 }
 
-/// Catches L15: no hidden global state, so fresh searchers give identical results.
+/// No hidden global state, so fresh searchers give identical results.
 #[test]
 fn deterministic() {
     for fen in MIDDLEGAMES {
@@ -185,7 +185,7 @@ fn movetime_is_respected() {
     assert!(r.best_move.is_some());
 }
 
-/// Catches L12: a nearly flagged clock must produce a move before the flag falls.
+/// A nearly flagged clock must produce a move before the flag falls.
 /// (The planned budget is a fraction of this; the bound leaves room for a busy CI.)
 #[test]
 fn clock_is_respected_even_when_low() {

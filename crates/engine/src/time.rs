@@ -1,8 +1,7 @@
 //! Time management: turning UCI limits into a soft and a hard time budget.
 //!
 //! The *soft* limit decides whether to start another iteration; the *hard* limit
-//! aborts a search mid-iteration. Fixes L12, where nothing inside the search ever
-//! looked at the clock.
+//! aborts a search mid-iteration.
 
 use std::time::Duration;
 
