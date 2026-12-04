@@ -14,6 +14,8 @@
 - Material difference next to each player (extra pieces and +N), for any position on the board.
 - "Play from here": from any position you are reviewing or browsing, start a game vs Andy or two players; the original game is kept and one click brings it back.
 - Redesigned layout: New game and Review game side by side; one side panel with game info, review, moves, and grouped actions.
+- Cleaner openings: the default book is now `andy-book.bin`, the old book with unsound moves removed after an engine check (`tools/clean_book.py`); variety among sound moves is kept. Andy also double-checks each book move with a short search of its own and leaves the book when the move scores clearly worse than its own choice (`BookGuard` option).
+- Match tooling for development: `tools/sprt.ps1` (is a change stronger?) and `tools/gauntlet.ps1` (rating against Stockfish at fixed strength levels).
 
 ## v0.5 (2026-12-03)
 

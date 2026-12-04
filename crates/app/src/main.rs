@@ -197,7 +197,7 @@ async fn run() -> Result<(), String> {
     }
 
     // The opening book marks "book" moves in reviews; reviews work without it.
-    let book = Book::open(find_upwards(&exe_dir, "assets/books/final-book.bin"))
+    let book = Book::open(find_upwards(&exe_dir, "assets/books/andy-book.bin"))
         .ok()
         .map(Arc::new);
     let state = AppState {

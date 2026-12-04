@@ -11,10 +11,13 @@ use std::time::Duration;
 use andy_engine::shakmaty::{CastlingMode, Color, Move};
 use andy_engine::{
     Book, BookMode, BookPolicy, Clock, IterationInfo, Limits, Position, Rng, Searcher,
+    book_move_is_sound,
 };
 use andy_uci::{Go, GuiCommand};
 
-const DEFAULT_BOOK: &str = "assets/books/final-book.bin";
+const DEFAULT_BOOK: &str = "assets/books/andy-book.bin";
+/// Depth of the search that double-checks a book move before it is played.
+const BOOK_GUARD_DEPTH: u32 = 6;
 /// Search threads recurse deeply; give them a generous stack.
 const SEARCH_STACK_BYTES: usize = 64 * 1024 * 1024;
 
@@ -26,6 +29,9 @@ struct Options {
     book_mode: BookMode,
     book_variety: u8,
     book_max_ply: u32,
+    /// Reject a book move scoring this many centipawns below the search's best move
+    /// (0 = trust the book).
+    book_guard: u32,
 }
 
 impl Default for Options {
@@ -38,6 +44,7 @@ impl Default for Options {
             book_mode: BookMode::Varied,
             book_variety: 50,
             book_max_ply: 20,
+            book_guard: 150,
         }
     }
 }
@@ -169,6 +176,11 @@ impl UciEngine {
                     self.options.book_max_ply = v.min(1000) as u32;
                 }
             }
+            "bookguard" => {
+                if let Some(v) = number() {
+                    self.options.book_guard = v.min(10_000) as u32;
+                }
+            }
             "ponder" => {}
             "seed" => {
                 self.rng = match number() {
@@ -221,7 +233,17 @@ impl UciEngine {
             mode: self.options.book_mode,
             variety: self.options.book_variety,
         };
-        book.choose(&self.position, policy, &mut self.rng)
+        let m = book.choose(&self.position, policy, &mut self.rng)?;
+        let margin = self.options.book_guard;
+        if margin > 0 {
+            let position = self.position.clone();
+            let searcher = self.searcher_mut();
+            if !book_move_is_sound(searcher, &position, m, BOOK_GUARD_DEPTH, margin as i32) {
+                println!("info string book move {} rejected by search", uci(m));
+                return None;
+            }
+        }
+        Some(m)
     }
 
     fn go(&mut self, go: Go) {
@@ -331,6 +353,10 @@ fn print_id() {
     println!(
         "option name BookMaxPly type spin default {} min 0 max 1000",
         defaults.book_max_ply
+    );
+    println!(
+        "option name BookGuard type spin default {} min 0 max 10000",
+        defaults.book_guard
     );
     println!("option name Seed type spin default 0 min 0 max 2147483647");
     println!("uciok");

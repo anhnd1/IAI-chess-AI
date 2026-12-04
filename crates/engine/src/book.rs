@@ -1,12 +1,14 @@
 //! Polyglot opening book: reading, move decoding, and move selection with variety.
 
 use std::path::Path;
+use std::sync::atomic::Ordering;
 
 use shakmaty::uci::UciMove;
 use shakmaty::{CastlingMode, Move, Role, Square};
 
 use crate::position::Position;
 use crate::rng::Rng;
+use crate::search::{Limits, MATE, Score, Searcher};
 
 /// In `Varied` mode, moves weighted below this share of the top move are dropped,
 /// so rare (often bad) book moves are never played.
@@ -128,6 +130,50 @@ impl Book {
     }
 }
 
+/// Second opinion on a book move: a short search of the position and of the position
+/// after the book move. Returns `false` when the book move scores more than `margin`
+/// centipawns below the search's own best move, so a bad book entry is never played
+/// blindly. `depth` is the depth of the first search; the reply search goes one ply
+/// less, so both look equally far ahead.
+pub fn book_move_is_sound(
+    searcher: &mut Searcher,
+    pos: &Position,
+    m: Move,
+    depth: u32,
+    margin: i32,
+) -> bool {
+    let limits = |depth: u32| Limits {
+        depth: Some(depth.max(1)),
+        ..Limits::default()
+    };
+    searcher.stop_handle().store(false, Ordering::Relaxed);
+    searcher.ponder_handle().store(false, Ordering::Relaxed);
+    let mut root = pos.clone();
+    let best = searcher.search(&mut root, limits(depth), |_| {});
+    if best.best_move == Some(m) {
+        return true;
+    }
+    let mut after = pos.clone();
+    after.play(m);
+    let reply = searcher.search(&mut after, limits(depth.saturating_sub(1)), |_| {});
+    let book_score = if reply.best_move.is_none() {
+        // The book move ends the game: checkmate (best possible) or stalemate.
+        if after.is_check() { MATE } else { 0 }
+    } else {
+        -centipawns(reply.score)
+    };
+    centipawns(best.score) - book_score <= margin
+}
+
+/// Mate scores as very large centipawn values, so they compare naturally.
+fn centipawns(score: Score) -> i32 {
+    match score {
+        Score::Cp(cp) => cp,
+        Score::Mate(n) if n > 0 => MATE - n,
+        Score::Mate(n) => -MATE - n,
+    }
+}
+
 /// Polyglot move encoding: to-file (bits 0-2), to-rank (3-5), from-file (6-8),
 /// from-rank (9-11), promotion (12-14: none, N, B, R, Q). Castling is encoded as the
 /// king capturing its own rook, which is exactly Chess960-style UCI.
@@ -205,6 +251,18 @@ mod tests {
         let mut after = Position::startpos();
         after.play_uci("a2a3").unwrap();
         assert_eq!(book.choose(&after, policy, &mut Rng::new(1)), None);
+    }
+
+    #[test]
+    fn guard_rejects_a_book_move_that_hangs_the_queen() {
+        let mut pos = Position::startpos();
+        pos.play_uci("e2e4").unwrap();
+        pos.play_uci("d7d5").unwrap();
+        let mv = |uci: &str| pos.clone().play_uci(uci).unwrap();
+        let mut searcher = Searcher::new();
+        // 2.Qg4?? Bxg4 loses the queen; 2.exd5 is the main line.
+        assert!(!book_move_is_sound(&mut searcher, &pos, mv("d1g4"), 5, 150));
+        assert!(book_move_is_sound(&mut searcher, &pos, mv("e4d5"), 5, 150));
     }
 
     #[test]

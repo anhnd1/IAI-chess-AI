@@ -13,7 +13,7 @@ pub mod search;
 pub mod time;
 pub mod tt;
 
-pub use book::{Book, BookMode, BookPolicy};
+pub use book::{Book, BookMode, BookPolicy, book_move_is_sound};
 pub use position::{GameEnd, Position, PositionError, Termination};
 pub use rng::Rng;
 pub use search::{Clock, IterationInfo, Limits, Score, SearchResult, Searcher};
