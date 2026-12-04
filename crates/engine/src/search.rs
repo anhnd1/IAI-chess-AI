@@ -388,21 +388,30 @@ impl Searcher {
             return 0;
         }
         let in_check = pos.is_check();
-        let mut moves = pos.legal_moves();
-        if moves.is_empty() {
-            return if in_check { -MATE + ply as i32 } else { 0 };
-        }
-        if ply > 0 && pos.chess().halfmoves() >= 100 {
-            return 0;
-        }
-        if ply >= MAX_PLY - 1 {
-            return evaluate(pos.chess());
-        }
+        let fifty_moves = ply > 0 && pos.chess().halfmoves() >= 100;
 
         // Check extension: never stop the search while in check.
         let depth = if in_check { depth + 1 } else { depth };
         if depth == 0 {
-            return self.qsearch(pos, ply, alpha, beta);
+            // Not in check here, so a fifty-move position is a draw even if it is
+            // stalemate; quiescence handles everything else.
+            return if fifty_moves {
+                0
+            } else {
+                self.qsearch(pos, ply, alpha, beta)
+            };
+        }
+        // Moves are generated only when needed: a transposition-table cutoff below
+        // ends most nodes before that. Checkmate is checked first where it matters.
+        if fifty_moves || ply >= MAX_PLY - 1 {
+            if pos.legal_moves().is_empty() {
+                return if in_check { -MATE + ply as i32 } else { 0 };
+            }
+            return if fifty_moves {
+                0
+            } else {
+                evaluate(pos.chess())
+            };
         }
 
         // A PV node has an open window; everywhere else the search only asks whether
@@ -425,6 +434,10 @@ impl Searcher {
         }
         if ply == 0 {
             tt_move = self.root_best.map(pack_move).or(tt_move);
+        }
+        let mut moves = pos.legal_moves();
+        if moves.is_empty() {
+            return if in_check { -MATE + ply as i32 } else { 0 };
         }
         // Internal iterative reduction: with no stored best move, move ordering is a
         // guess. Such nodes were rarely important in the previous iteration, so they

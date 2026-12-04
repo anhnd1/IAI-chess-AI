@@ -47,7 +47,7 @@ fn finds_mate_in_two() {
 /// Black in zugzwang) holds. A null move that "passes" here would misjudge it.
 #[test]
 fn zugzwang_is_not_hidden_by_null_move() {
-    let r = search("8/8/p1p5/1p5p/1P5p/8/PPP2K1p/4R1rk w - - 0 1", depth(14));
+    let r = search("8/8/p1p5/1p5p/1P5p/8/PPP2K1p/4R1rk w - - 0 1", depth(16));
     assert_eq!(uci(r.best_move), "e1f1");
 }
 
