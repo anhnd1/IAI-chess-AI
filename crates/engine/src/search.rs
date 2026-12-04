@@ -35,6 +35,16 @@ pub const INFINITY: i32 = MATE + 1;
 const TIME_CHECK_INTERVAL: u64 = 1024;
 /// Null-move depth reduction.
 const NULL_MOVE_REDUCTION: u32 = 2;
+/// Reverse futility pruning: up to this depth, with this margin per ply.
+const RFP_MAX_DEPTH: u32 = 6;
+const RFP_MARGIN: i32 = 90;
+/// Futility pruning of quiet moves: up to this depth, with this margin per ply.
+const FUTILITY_MAX_DEPTH: u32 = 3;
+const FUTILITY_MARGIN: i32 = 120;
+/// Late move pruning: up to this depth, quiet moves after the first
+/// `LMP_BASE + depth²` are skipped.
+const LMP_MAX_DEPTH: u32 = 4;
+const LMP_BASE: usize = 3;
 /// Late move reductions apply from this move index on (the first moves are the TT
 /// move, good captures, and killers).
 const LMR_MIN_MOVES: usize = 3;
@@ -415,13 +425,30 @@ impl Searcher {
             tt_move = self.root_best.map(pack_move).or(tt_move);
         }
 
+        let static_eval = if in_check {
+            -INFINITY
+        } else {
+            evaluate(pos.chess())
+        };
+
+        // Reverse futility pruning: close to the leaves, a position this far above
+        // beta will not fall below it in the few plies left.
+        if !pv_node
+            && !in_check
+            && depth <= RFP_MAX_DEPTH
+            && beta.abs() < MATE_BOUND
+            && static_eval - RFP_MARGIN * depth as i32 >= beta
+        {
+            return static_eval;
+        }
+
         if allow_null
             && !pv_node
             && !in_check
             && depth > NULL_MOVE_REDUCTION
             && beta.abs() < MATE_BOUND
             && pos.has_non_pawn_material(pos.turn())
-            && evaluate(pos.chess()) >= beta
+            && static_eval >= beta
         {
             pos.play_null();
             let score = -self.negamax(
@@ -457,6 +484,26 @@ impl Searcher {
             let m = moves[i];
             let order = scores[i];
             pos.play(m);
+            // Futility and late move pruning, near the leaves only, never for the
+            // first move, captures, checks, or when in check (a mate threat must be
+            // answered), and only once a non-losing score is on the board.
+            if !pv_node
+                && i > 0
+                && is_quiet(m)
+                && !in_check
+                && !pos.is_check()
+                && best > -MATE_BOUND
+            {
+                let futile = depth <= FUTILITY_MAX_DEPTH
+                    && static_eval + FUTILITY_MARGIN * depth as i32 <= alpha;
+                let late = depth <= LMP_MAX_DEPTH
+                    && quiets_tried.len() >= LMP_BASE + (depth * depth) as usize;
+                if futile || late {
+                    pos.undo();
+                    quiets_tried.push(m);
+                    continue;
+                }
+            }
             // Principal variation search: the first move gets the full window; later
             // moves only have to prove they are no better than alpha (a null window),
             // and are searched again with the full window only if they are.
