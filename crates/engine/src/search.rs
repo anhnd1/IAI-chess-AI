@@ -35,6 +35,12 @@ pub const INFINITY: i32 = MATE + 1;
 const TIME_CHECK_INTERVAL: u64 = 1024;
 /// Null-move depth reduction.
 const NULL_MOVE_REDUCTION: u32 = 2;
+/// Late move reductions apply from this move index on (the first moves are the TT
+/// move, good captures, and killers).
+const LMR_MIN_MOVES: usize = 3;
+/// Quiet moves with history above this are reduced one ply less (below its
+/// negative, one ply more).
+const LMR_GOOD_HISTORY: i32 = 8_000;
 /// History scores stay within ±MAX_HISTORY.
 const MAX_HISTORY: i32 = 16_384;
 
@@ -153,6 +159,8 @@ pub struct Searcher {
     pv: Vec<Vec<Move>>,
     /// Best root move of the previous iteration, searched first.
     root_best: Option<Move>,
+    /// Late move reduction by `[depth][move index]`.
+    lmr: Box<[[u8; 64]; 64]>,
 }
 
 impl Default for Searcher {
@@ -184,6 +192,7 @@ impl Searcher {
             aborted: false,
             pv: (0..=MAX_PLY).map(|_| Vec::with_capacity(MAX_PLY)).collect(),
             root_best: None,
+            lmr: lmr_table(),
         }
     }
 
@@ -384,11 +393,14 @@ impl Searcher {
             return self.qsearch(pos, ply, alpha, beta);
         }
 
+        // A PV node has an open window; everywhere else the search only asks whether
+        // the score is above or below a single bound.
+        let pv_node = beta - alpha > 1;
         let key = pos.key();
         let mut tt_move = None;
         if let Some(hit) = self.tt.probe(key, ply) {
             tt_move = hit.packed_move;
-            if ply > 0 && hit.depth >= depth {
+            if !pv_node && hit.depth >= depth {
                 let cutoff = match hit.bound {
                     Bound::Exact => true,
                     Bound::Lower => hit.score >= beta,
@@ -404,6 +416,7 @@ impl Searcher {
         }
 
         if allow_null
+            && !pv_node
             && !in_check
             && depth > NULL_MOVE_REDUCTION
             && beta.abs() < MATE_BOUND
@@ -442,8 +455,52 @@ impl Searcher {
         for i in 0..moves.len() {
             pick_next(&mut moves, &mut scores, i);
             let m = moves[i];
+            let order = scores[i];
             pos.play(m);
-            let score = -self.negamax(pos, depth - 1, ply + 1, -beta, -alpha, true);
+            // Principal variation search: the first move gets the full window; later
+            // moves only have to prove they are no better than alpha (a null window),
+            // and are searched again with the full window only if they are.
+            let score = if i == 0 {
+                -self.negamax(pos, depth - 1, ply + 1, -beta, -alpha, true)
+            } else {
+                // Late move reductions: with good ordering, a quiet move this far down
+                // the list is rarely best, so it first gets a shallower search. If it
+                // still beats alpha, it is searched again at full depth. Root moves are
+                // never reduced: a quiet sacrifice at the root (a rook offer that mates)
+                // must get the full depth.
+                let reduction = if ply > 0
+                    && depth >= 3
+                    && i >= LMR_MIN_MOVES
+                    && is_quiet(m)
+                    && !in_check
+                    && !pos.is_check()
+                    && order < ORDER_KILLER_2
+                    && !is_advanced_pawn_push(m, turn)
+                {
+                    let mut r = self.lmr[(depth as usize).min(63)][i.min(63)] as i32;
+                    r -= i32::from(pv_node);
+                    r -= i32::from(order > LMR_GOOD_HISTORY);
+                    r += i32::from(order < -LMR_GOOD_HISTORY);
+                    r.clamp(0, depth as i32 - 2) as u32
+                } else {
+                    0
+                };
+                let mut s = -self.negamax(
+                    pos,
+                    depth - 1 - reduction,
+                    ply + 1,
+                    -alpha - 1,
+                    -alpha,
+                    true,
+                );
+                if reduction > 0 && s > alpha && !self.aborted {
+                    s = -self.negamax(pos, depth - 1, ply + 1, -alpha - 1, -alpha, true);
+                }
+                if s > alpha && s < beta && !self.aborted {
+                    s = -self.negamax(pos, depth - 1, ply + 1, -beta, -alpha, true);
+                }
+                s
+            };
             pos.undo();
             if self.aborted {
                 return 0;
@@ -622,6 +679,28 @@ impl Searcher {
         }
         self.aborted
     }
+}
+
+/// Reduction grows with both depth and move index: `0.75 + ln(d)·ln(i) / 2.25`.
+fn lmr_table() -> Box<[[u8; 64]; 64]> {
+    let mut table = Box::new([[0u8; 64]; 64]);
+    for (depth, row) in table.iter_mut().enumerate().skip(1) {
+        for (index, r) in row.iter_mut().enumerate().skip(1) {
+            let ln = |x: usize| (x as f64).ln();
+            *r = (0.75 + ln(depth) * ln(index) / 2.25) as u8;
+        }
+    }
+    table
+}
+
+/// A pawn reaching the sixth rank or beyond (relative to its side): often decisive,
+/// never reduced.
+fn is_advanced_pawn_push(m: Move, turn: Color) -> bool {
+    m.role() == Role::Pawn
+        && match turn {
+            Color::White => m.to().rank() >= shakmaty::Rank::Sixth,
+            Color::Black => m.to().rank() <= shakmaty::Rank::Third,
+        }
 }
 
 fn is_quiet(m: Move) -> bool {
