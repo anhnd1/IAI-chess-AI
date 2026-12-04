@@ -43,6 +43,14 @@ fn finds_mate_in_two() {
     assert_eq!(r.score, Score::Mate(2));
 }
 
+/// A zugzwang test for null-move pruning: only 1.Rf1! (giving up the rook to put
+/// Black in zugzwang) holds. A null move that "passes" here would misjudge it.
+#[test]
+fn zugzwang_is_not_hidden_by_null_move() {
+    let r = search("8/8/p1p5/1p5p/1P5p/8/PPP2K1p/4R1rk w - - 0 1", depth(14));
+    assert_eq!(uci(r.best_move), "e1f1");
+}
+
 /// With flat mate scores every mate looks the same. Here Qg7# mates at
 /// once while slower mates exist too; the shortest must be preferred.
 #[test]
