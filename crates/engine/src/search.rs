@@ -35,6 +35,8 @@ pub const INFINITY: i32 = MATE + 1;
 const TIME_CHECK_INTERVAL: u64 = 1024;
 /// Null-move depth reduction.
 const NULL_MOVE_REDUCTION: u32 = 2;
+/// Internal iterative reduction applies from this depth on.
+const IIR_MIN_DEPTH: u32 = 4;
 /// Reverse futility pruning: up to this depth, with this margin per ply.
 const RFP_MAX_DEPTH: u32 = 6;
 const RFP_MARGIN: i32 = 90;
@@ -424,6 +426,14 @@ impl Searcher {
         if ply == 0 {
             tt_move = self.root_best.map(pack_move).or(tt_move);
         }
+        // Internal iterative reduction: with no stored best move, move ordering is a
+        // guess. Such nodes were rarely important in the previous iteration, so they
+        // get one ply less; the next iteration finds a stored move here.
+        let depth = if tt_move.is_none() && depth >= IIR_MIN_DEPTH {
+            depth - 1
+        } else {
+            depth
+        };
 
         let static_eval = if in_check {
             -INFINITY
