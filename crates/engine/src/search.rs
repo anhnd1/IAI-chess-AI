@@ -14,10 +14,11 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use shakmaty::{Color, Move, Position as _, Role};
+use shakmaty::{Board, Color, Move, Position as _, Role};
 
 use crate::eval::evaluate;
 use crate::position::Position;
+use crate::see::{see, value as see_value};
 use crate::time::{self, TimeBudget};
 use crate::tt::{Bound, TranspositionTable, pack_move};
 
@@ -42,6 +43,11 @@ const ORDER_TT_MOVE: i32 = 3_000_000;
 const ORDER_CAPTURE: i32 = 2_000_000;
 const ORDER_KILLER_1: i32 = 1_000_000;
 const ORDER_KILLER_2: i32 = 999_000;
+/// Captures that lose material (by SEE) go after all quiet moves.
+const ORDER_BAD_CAPTURE: i32 = -2_000_000;
+/// Quiescence skips a capture that cannot lift the score to alpha even with this
+/// much positional gain on top of the captured material.
+const DELTA_MARGIN: i32 = 200;
 
 /// A score as reported to the outside world.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -424,8 +430,9 @@ impl Searcher {
 
         let turn = pos.turn();
         let mut scores = [0i32; 256];
+        let board = pos.chess().board();
         for (i, &m) in moves.iter().enumerate() {
-            scores[i] = self.order_score(m, tt_move, ply, turn);
+            scores[i] = self.order_score(board, m, tt_move, ply, turn);
         }
 
         let alpha_orig = alpha;
@@ -499,7 +506,20 @@ impl Searcher {
             }
             alpha = alpha.max(stand_pat);
             best = stand_pat;
-            moves.retain(|m| m.is_capture() || m.promotion() == Some(Role::Queen));
+            let board = pos.chess().board();
+            moves.retain(|m| {
+                let m = *m;
+                if !(m.is_capture() || m.promotion() == Some(Role::Queen)) {
+                    return false;
+                }
+                // Delta pruning: even winning this piece for free cannot reach alpha.
+                let captured = m.capture().map_or(0, see_value);
+                if m.promotion().is_none() && stand_pat + captured + DELTA_MARGIN <= alpha {
+                    return false;
+                }
+                // Captures that lose material are not worth resolving.
+                see(board, m) >= 0
+            });
         }
 
         let mut scores = [0i32; 256];
@@ -528,11 +548,22 @@ impl Searcher {
         best
     }
 
-    fn order_score(&self, m: Move, tt_move: Option<u16>, ply: usize, turn: Color) -> i32 {
+    fn order_score(
+        &self,
+        board: &Board,
+        m: Move,
+        tt_move: Option<u16>,
+        ply: usize,
+        turn: Color,
+    ) -> i32 {
         if tt_move == Some(pack_move(m)) {
             ORDER_TT_MOVE
         } else if !is_quiet(m) {
-            ORDER_CAPTURE + mvv_lva(m)
+            if see(board, m) >= 0 {
+                ORDER_CAPTURE + mvv_lva(m)
+            } else {
+                ORDER_BAD_CAPTURE + mvv_lva(m)
+            }
         } else if self.killers[ply][0] == Some(m) {
             ORDER_KILLER_1
         } else if self.killers[ply][1] == Some(m) {

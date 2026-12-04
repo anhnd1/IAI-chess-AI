@@ -10,6 +10,7 @@ pub mod position;
 mod pst;
 pub mod rng;
 pub mod search;
+pub mod see;
 pub mod time;
 pub mod tt;
 
