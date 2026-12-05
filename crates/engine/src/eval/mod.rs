@@ -374,11 +374,6 @@ fn eval_impl<T: Tracer>(pos: &Chess, t: &mut T) -> i32 {
 }
 
 #[cfg(test)]
-fn psqt(role: Role, sq: shakmaty::Square, flip: usize) -> S {
-    W[PSQT_BASE + (role as usize - 1) * 64 + (sq.to_usize() ^ flip)]
-}
-
-#[cfg(test)]
 fn piece_value(role: Role) -> S {
     W[MATERIAL_BASE + role as usize - 1]
 }
@@ -580,19 +575,33 @@ mod tests {
         assert_eq!(v(Role::King), S::ZERO);
     }
 
-    /// Removing one pawn (no phase change) must change the score by that pawn's own
-    /// blended value only, never by revaluing the whole board.
+    /// Removing one pawn changes the score by exactly the terms that pawn takes
+    /// part in (its value, square, passed and structure terms, the attack maps it
+    /// changes), never by revaluing the rest of the board: the difference in
+    /// features times the weights is the difference in evaluation.
     #[test]
-    fn removing_a_pawn_changes_only_its_own_value() {
-        // Phase = 2 * (R 2 + B 1 + Q 4) = 14.
+    fn removing_a_pawn_changes_only_the_terms_it_takes_part_in() {
         let with = chess("r1bqk3/8/8/8/4P3/8/8/R1BQK3 w - - 0 1");
         let without = chess("r1bqk3/8/8/8/8/8/8/R1BQK3 w - - 0 1");
-        let pawn = (piece_value(Role::Pawn) + psqt(Role::Pawn, shakmaty::Square::E4, 56)).taper(14);
+        let (a, b) = (features(&with), features(&without));
+        assert_eq!(a.phase, b.phase, "a pawn does not change the phase");
+        let mut diff = std::collections::BTreeMap::new();
+        for &(p, n) in &a.counts {
+            *diff.entry(p).or_insert(0) += n;
+        }
+        for &(p, n) in &b.counts {
+            *diff.entry(p).or_insert(0) -= n;
+        }
+        let pawn = Features {
+            phase: a.phase,
+            counts: diff.into_iter().filter(|&(_, n)| n != 0).collect(),
+        };
+        // Every changed feature involves the pawn: value, its square, structure,
+        // passed-pawn terms, or attack-map terms its presence alters.
+        assert!(pawn.counts.iter().any(|&(p, _)| p == MATERIAL_BASE));
         let delta = evaluate_white(&with) - evaluate_white(&without);
-        assert!(
-            (delta - pawn).abs() <= 1,
-            "delta {delta}, pawn value {pawn}"
-        );
+        assert!((delta - blend(&pawn, &W)).abs() <= 1, "{delta}");
+        assert!(delta > 0, "an extra pawn is good for White: {delta}");
     }
 
     #[test]

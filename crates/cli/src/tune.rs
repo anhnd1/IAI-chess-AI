@@ -13,7 +13,9 @@ use std::fmt::Write as _;
 use std::time::Instant;
 
 use andy_engine::Position;
-use andy_engine::eval::{self, N_PARAMS, PSQT_BASE, S};
+use andy_engine::eval::{
+    self, MOBILITY_BISHOP, MOBILITY_KNIGHT, MOBILITY_QUEEN, MOBILITY_ROOK, N_PARAMS, PSQT_BASE, S,
+};
 
 struct Data {
     /// Per position: index range into `params`/`counts`, phase share, target.
@@ -56,11 +58,14 @@ struct Options {
     dump: Option<String>,
     only: Option<String>,
     threads: usize,
+    /// L2 penalty pulling every weight except the piece values towards 0, so that
+    /// rarely seen parameters stay small instead of fitting noise.
+    l2: f64,
 }
 
 pub fn run(args: &[String]) -> Result<(), String> {
     let usage = "usage: andy tune <labeled.txt> [--lambda 0.75] [--epochs 2000] [--lr 1.0] \
-                 [--limit N] [--only <param name prefix>] [--out weights.rs] [--dump weights.csv]";
+                 [--limit N] [--l2 1e-9] [--only <param name prefix>] [--out weights.rs] [--dump weights.csv]";
     let input = args.first().ok_or(usage)?;
     let mut o = Options {
         lambda: 0.75,
@@ -71,6 +76,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         dump: None,
         only: None,
         threads: std::thread::available_parallelism().map_or(4, |n| n.get()),
+        l2: 1e-9,
     };
     let mut it = args[1..].iter();
     while let Some(flag) = it.next() {
@@ -80,6 +86,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
             "--lambda" => o.lambda = num(value()?)?,
             "--epochs" => o.epochs = num(value()?)? as usize,
             "--lr" => o.lr = num(value()?)?,
+            "--l2" => o.l2 = num(value()?)?,
             "--limit" => o.limit = num(value()?)? as usize,
             "--threads" => o.threads = (num(value()?)? as usize).max(1),
             "--out" => o.out = Some(value()?),
@@ -135,7 +142,11 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let (beta1, beta2, eps) = (0.9, 0.999, 1e-8);
     let mut best = (f64::INFINITY, w.clone(), 0);
     for epoch in 1..=o.epochs {
-        let g = gradient(&train, &w, k, o.threads);
+        let mut g = gradient(&train, &w, k, o.threads);
+        for (p, gp) in g.iter_mut().enumerate().skip(PSQT_BASE) {
+            gp[0] += 2.0 * o.l2 * w[p][0];
+            gp[1] += 2.0 * o.l2 * w[p][1];
+        }
         for p in 0..N_PARAMS {
             if !free[p] {
                 continue;
@@ -324,9 +335,25 @@ fn fit_k(d: &Data, w: &[[f64; 2]], threads: usize) -> f64 {
     best
 }
 
-/// Moves the average of each piece's square table into its value, so the tables
-/// only say "better or worse than average". Every piece's total is unchanged.
+/// Moves the average of each piece's square table, and of its mobility table, into
+/// its value, so the tables only say "better or worse than average". Every piece
+/// has exactly one entry in each, so every evaluation is unchanged.
 fn recenter(w: &mut [[f64; 2]]) {
+    let mobility = [
+        (1, MOBILITY_KNIGHT, 9),
+        (2, MOBILITY_BISHOP, 14),
+        (3, MOBILITY_ROOK, 15),
+        (4, MOBILITY_QUEEN, 28),
+    ];
+    for (role, base, len) in mobility {
+        for h in 0..2 {
+            let mean = (base..base + len).map(|p| w[p][h]).sum::<f64>() / len as f64;
+            w[role][h] += mean;
+            for entry in &mut w[base..base + len] {
+                entry[h] -= mean;
+            }
+        }
+    }
     for role in 0..5 {
         // Pawns never stand on the first or last rank: average over the others.
         let squares: Vec<usize> = if role == 0 {

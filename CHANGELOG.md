@@ -23,6 +23,7 @@
   - moves generated only after the transposition-table probe (faster, same result).
 - Contempt: a draw counts as slightly worse than equal for Andy (UCI option `Contempt`, default 20 cp), so it plays on in equal positions but still takes a draw when everything else is worse. The eval bar uses 0.
 - The evaluation is now a sum of named terms (so far: material and piece placement) with a per-term breakdown: `andy eval [fen]`. Piece values are explicit instead of folded into the square tables; play is unchanged.
+- A full evaluation, tuned on 3.1 million positions from strong Lichess games (+168 Elo in self-play over the piece-square-table evaluation): passed pawns, pawn structure, mobility, king safety (attackers, pawn shelter, open files), threats (pieces attacked by pawns, hanging and pinned pieces), bishop pair and rooks on open files, all with explicit, named weights.
 - Evaluation tuning pipeline (development): `tools/extract_positions.py` samples positions from strong Lichess games (public domain), `andy quiet` resolves captures with Andy's quiescence search, `tools/label_positions.py` labels positions with a strong engine's win/draw/loss estimate, and `andy tune` fits the evaluation weights (Texel tuning with Adam, a held-out set against over-fitting) and can write them back as `eval/weights.rs`.
 - Match tooling for development: `tools/sprt.ps1` (is a change stronger?) and `tools/gauntlet.ps1` (rating against Stockfish at fixed strength levels).
 
