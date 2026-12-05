@@ -43,9 +43,17 @@ impl Term {
     }
 }
 
-/// Receives every evaluation contribution: `count` times weight `w` for `color`.
+/// Index of the first piece value (pawn .. king) among the parameters.
+pub const MATERIAL_BASE: usize = 0;
+/// Index of the first piece-square entry: `PSQT_BASE + role * 64 + table index`.
+pub const PSQT_BASE: usize = 6;
+/// Number of tunable (middlegame, endgame) parameters.
+pub const N_PARAMS: usize = PSQT_BASE + 6 * 64;
+
+/// Receives every evaluation contribution: `count` times parameter `param` (whose
+/// current weight is `w`, in family `term`) for `color`.
 pub trait Tracer {
-    fn add(&mut self, color: Color, term: Term, w: S, count: i32);
+    fn add(&mut self, color: Color, term: Term, param: usize, w: S, count: i32);
 }
 
 /// The search's tracer: does nothing, compiles away.
@@ -53,7 +61,105 @@ pub struct NoTrace;
 
 impl Tracer for NoTrace {
     #[inline(always)]
-    fn add(&mut self, _: Color, _: Term, _: S, _: i32) {}
+    fn add(&mut self, _: Color, _: Term, _: usize, _: S, _: i32) {}
+}
+
+/// The current weights as one flat list, indexed like the tracer's `param`.
+pub fn weights() -> Vec<S> {
+    let mut w = PIECE_VALUE.to_vec();
+    for table in PSQT {
+        w.extend_from_slice(&table);
+    }
+    w
+}
+
+/// A readable name for a parameter, e.g. `value knight` or `square bishop c4`.
+pub fn param_name(param: usize) -> String {
+    const ROLES: [&str; 6] = ["pawn", "knight", "bishop", "rook", "queen", "king"];
+    if param < PSQT_BASE {
+        format!("value {}", ROLES[param - MATERIAL_BASE])
+    } else {
+        let (role, i) = ((param - PSQT_BASE) / 64, (param - PSQT_BASE) % 64);
+        // Tables are laid out from White's side with rank 8 first.
+        let square = shakmaty::Square::new((i ^ 56) as u32);
+        format!("square {} {square}", ROLES[role])
+    }
+}
+
+/// What the tuner needs from a position: its phase and, for every parameter used,
+/// how many times more White uses it than Black. The evaluation is exactly
+/// `Σ count · weight`, blended by phase (see [`blend`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Features {
+    pub phase: i32,
+    /// `(param, white count - black count)`, only nonzero entries, sorted by param.
+    pub counts: Vec<(usize, i32)>,
+}
+
+#[derive(Default)]
+struct CountTracer {
+    counts: std::collections::BTreeMap<usize, i32>,
+}
+
+impl Tracer for CountTracer {
+    fn add(&mut self, color: Color, _: Term, param: usize, _: S, count: i32) {
+        let sign = if color == Color::White { 1 } else { -1 };
+        *self.counts.entry(param).or_default() += sign * count;
+    }
+}
+
+/// The tuner's view of a position.
+pub fn features(pos: &Chess) -> Features {
+    let mut tracer = CountTracer::default();
+    eval_impl(pos, &mut tracer);
+    Features {
+        phase: phase(pos),
+        counts: tracer.counts.into_iter().filter(|&(_, n)| n != 0).collect(),
+    }
+}
+
+/// Evaluates [`Features`] with the given weights, exactly like the engine does.
+pub fn blend(features: &Features, weights: &[S]) -> i32 {
+    let total = features
+        .counts
+        .iter()
+        .fold(S::ZERO, |acc, &(p, n)| acc + weights[p] * n);
+    total.taper(features.phase)
+}
+
+/// Rust source for `eval/weights.rs` holding `weights` (as returned by [`weights`]),
+/// so the tuner can write its result back into the engine.
+pub fn weights_source(weights: &[S]) -> String {
+    const ROLES: [&str; 6] = ["Pawn", "Knight", "Bishop", "Rook", "Queen", "King"];
+    let mut s = String::from(
+        "//! Evaluation weights, (middlegame, endgame) pairs in centipawns.\n\
+         //!\n\
+         //! Piece values, then piece-square tables holding the bonus of each square\n\
+         //! relative to the piece value (positive = better square). Tables are laid\n\
+         //! out as seen from White: the first row is rank 8. Index with `sq ^ 56` for\n\
+         //! White, `sq` for Black. Written by `andy tune`.\n\n\
+         use super::score::S;\n\n\
+         /// Piece values by role (pawn, knight, bishop, rook, queen, king).\n\
+         pub const PIECE_VALUE: [S; 6] = [\n",
+    );
+    for (r, role) in ROLES.iter().enumerate() {
+        let w = weights[MATERIAL_BASE + r];
+        s += &format!("    S::new({}, {}), // {role}\n", w.mg, w.eg);
+    }
+    s += "];\n\n/// Piece-square bonuses by role, relative to the piece value.\n";
+    s += "pub const PSQT: [[S; 64]; 6] = [\n";
+    for (r, role) in ROLES.iter().enumerate() {
+        s += &format!("    // {role}\n    [\n");
+        for row in 0..8 {
+            for col in 0..8 {
+                let w = weights[PSQT_BASE + r * 64 + row * 8 + col];
+                s += &format!("        S::new({}, {}),\n", w.mg, w.eg);
+            }
+        }
+        s += "    ],\n";
+    }
+    s += "];\n";
+    s
 }
 
 /// Per-family totals for each side, from [`trace`].
@@ -77,7 +183,7 @@ struct FamilyTracer {
 }
 
 impl Tracer for FamilyTracer {
-    fn add(&mut self, color: Color, term: Term, w: S, count: i32) {
+    fn add(&mut self, color: Color, term: Term, _: usize, w: S, count: i32) {
         self.families[term as usize][color as usize] += w * count;
     }
 }
@@ -158,8 +264,14 @@ fn eval_impl<T: Tracer>(pos: &Chess, t: &mut T) -> i32 {
                 let i = sq.to_usize() ^ flip;
                 acc[color as usize] += PIECE_SQUARE[r][i];
                 phase += PHASE_WEIGHT[r];
-                t.add(color, Term::Material, PIECE_VALUE[r], 1);
-                t.add(color, Term::Placement, PSQT[r][i], 1);
+                t.add(color, Term::Material, MATERIAL_BASE + r, PIECE_VALUE[r], 1);
+                t.add(
+                    color,
+                    Term::Placement,
+                    PSQT_BASE + r * 64 + i,
+                    PSQT[r][i],
+                    1,
+                );
             }
         }
     }
@@ -204,6 +316,38 @@ mod tests {
             .into_iter()
             .chain(crate::bench::POSITIONS)
             .map(chess)
+    }
+
+    /// The tuner's contract: the features times the weights give exactly the
+    /// engine's evaluation.
+    #[test]
+    fn features_reproduce_the_evaluation() {
+        let w = weights();
+        assert_eq!(w.len(), N_PARAMS);
+        for pos in all_positions() {
+            assert_eq!(blend(&features(&pos), &w), evaluate_white(&pos));
+        }
+    }
+
+    /// The generated weights file lists every weight, in parameter order.
+    #[test]
+    fn weights_source_lists_every_weight() {
+        let w = weights();
+        let src = weights_source(&w);
+        let pairs: Vec<S> = src
+            .split("S::new(")
+            .skip(1)
+            .map(|rest| {
+                let (mg, rest) = rest.split_once(", ").unwrap();
+                let eg = rest.split_once(')').unwrap().0;
+                S::new(mg.parse().unwrap(), eg.parse().unwrap())
+            })
+            .collect();
+        assert_eq!(pairs, w);
+        assert_eq!(
+            param_name(PSQT_BASE + 64 + (shakmaty::Square::C3.to_usize() ^ 56)),
+            "square knight c3"
+        );
     }
 
     #[test]

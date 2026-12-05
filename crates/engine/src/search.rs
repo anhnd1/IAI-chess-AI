@@ -227,6 +227,18 @@ impl Searcher {
         }
     }
 
+    /// The capture sequence the quiescence search expects from `pos` (empty when the
+    /// position is already quiet, i.e. standing pat is best). Playing it gives the
+    /// quiet position whose static evaluation the search would use, which is what
+    /// evaluation tuning needs. Ignores time limits and the stop flag.
+    pub fn quiescence_line(&mut self, pos: &mut Position) -> Vec<Move> {
+        self.limits = Limits::default();
+        self.depth = 0;
+        self.aborted = false;
+        self.qsearch(pos, 0, -INFINITY, INFINITY);
+        self.pv[0].clone()
+    }
+
     /// Resizes (and clears) the transposition table.
     pub fn set_hash(&mut self, mb: usize) {
         self.tt = TranspositionTable::new(mb);
@@ -697,6 +709,7 @@ impl Searcher {
                 best = score;
                 if score > alpha {
                     alpha = score;
+                    self.update_pv(ply, m);
                     if alpha >= beta {
                         break;
                     }

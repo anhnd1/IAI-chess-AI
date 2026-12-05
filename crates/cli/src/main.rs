@@ -5,11 +5,14 @@
 //!   andy bench [depth]           fixed-depth search over built-in positions
 //!   andy book <file> [fen]       list book moves for a position
 //!   andy eval [fen]              the static evaluation, term by term
+//!   andy quiet <in> <out>        replace each line's FEN by its quiet position (tuning data)
+//!   andy tune <labeled> [opts]   fit the evaluation weights (Texel tuning)
 //!   andy search <depth> [fen]    search a position, printing each iteration
 //!   andy review <uci moves...>   review a game from the start position
 //!   andy perft <depth> [fen]     count legal move paths
 //!   andy divide <depth> [fen]    perft split per root move
 
+mod tune;
 mod uci;
 
 use std::process::ExitCode;
@@ -29,6 +32,8 @@ fn main() -> ExitCode {
         Some("bench") => run_bench(&args[1..]),
         Some("book") => run_book(&args[1..]),
         Some("eval") => run_eval(&args[1..]),
+        Some("quiet") => run_quiet(&args[1..]),
+        Some("tune") => tune::run(&args[1..]),
         Some("search") => run_search(&args[1..]),
         Some("review") => run_review(&args[1..]),
         Some(cmd @ ("perft" | "divide")) => run_perft(cmd, &args[1..]),
@@ -37,7 +42,7 @@ fn main() -> ExitCode {
             Ok(())
         }
         Some(other) => Err(format!(
-            "unknown command `{other}`; expected: uci, bench, book, eval, search, review, perft, divide, --version"
+            "unknown command `{other}`; expected: uci, bench, book, eval, quiet, tune, search, review, perft, divide, --version"
         )),
     };
     match result {
@@ -126,6 +131,69 @@ fn run_eval(args: &[String]) -> Result<(), String> {
     }
     println!("total (white's view) {:+} cp", t.total);
     Ok(())
+}
+
+/// `andy quiet <in> <out> [threads]`: for every `fen;anything` line, play the
+/// quiescence search's capture sequence and write `quiet-fen;anything`. Positions
+/// that cannot be parsed, or are in check, are dropped. Line order is kept.
+fn run_quiet(args: &[String]) -> Result<(), String> {
+    let [input, output, rest @ ..] = args else {
+        return Err("usage: andy quiet <in> <out> [threads]".into());
+    };
+    let threads: usize = match rest.first() {
+        Some(t) => t.parse().map_err(|e| format!("bad thread count: {e}"))?,
+        None => std::thread::available_parallelism().map_or(4, |n| n.get()),
+    };
+    let text = std::fs::read_to_string(input).map_err(|e| format!("{input}: {e}"))?;
+    let lines: Vec<&str> = text.lines().collect();
+    let start = Instant::now();
+    let chunk = lines.len().div_ceil(threads.max(1)).max(1);
+    let results: Vec<Vec<String>> = std::thread::scope(|scope| {
+        let handles: Vec<_> = lines
+            .chunks(chunk)
+            .map(|part| {
+                scope.spawn(move || {
+                    let mut searcher = Searcher::with_hash(1);
+                    part.iter()
+                        .filter_map(|line| quiet_line(&mut searcher, line))
+                        .collect()
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .map(|h| h.join().unwrap_or_default())
+            .collect()
+    });
+    let mut out = String::with_capacity(text.len());
+    let mut kept = 0;
+    for line in results.iter().flatten() {
+        out.push_str(line);
+        out.push('\n');
+        kept += 1;
+    }
+    std::fs::write(output, out).map_err(|e| format!("{output}: {e}"))?;
+    println!(
+        "{kept} of {} positions written in {:.1}s",
+        lines.len(),
+        start.elapsed().as_secs_f64()
+    );
+    Ok(())
+}
+
+fn quiet_line(searcher: &mut Searcher, line: &str) -> Option<String> {
+    let (fen, rest) = line.split_once(';').unwrap_or((line, ""));
+    let mut pos = Position::from_fen(fen.trim()).ok()?;
+    if pos.is_check() {
+        return None;
+    }
+    for m in searcher.quiescence_line(&mut pos.clone()) {
+        pos.play(m);
+    }
+    if pos.is_check() || pos.legal_moves().is_empty() {
+        return None;
+    }
+    Some(format!("{};{rest}", pos.fen()))
 }
 
 /// `andy review <uci moves...>`: classify and explain every move of a game.
