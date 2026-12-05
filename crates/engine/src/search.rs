@@ -33,8 +33,8 @@ pub const INFINITY: i32 = MATE + 1;
 
 /// How often (in nodes) the clock and stop flag are checked.
 const TIME_CHECK_INTERVAL: u64 = 1024;
-/// Null-move depth reduction.
-const NULL_MOVE_REDUCTION: u32 = 2;
+/// Null-move depth reduction (fixed: reductions growing with depth lost in matches).
+const NULL_MOVE_REDUCTION: u32 = 3;
 /// Internal iterative reduction applies from this depth on.
 const IIR_MIN_DEPTH: u32 = 4;
 /// Reverse futility pruning: up to this depth, with this margin per ply.
