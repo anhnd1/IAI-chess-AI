@@ -12,6 +12,7 @@
 //! `andy tune`.
 
 mod pawns;
+mod pieces;
 mod score;
 mod weights;
 
@@ -36,15 +37,27 @@ pub enum Term {
     PassedPawns,
     /// Isolated, doubled, supported, and side-by-side pawns.
     PawnStructure,
+    /// How many safe squares each piece controls.
+    Mobility,
+    /// Attackers near each king, its pawn shelter, open files beside it.
+    KingSafety,
+    /// Pieces attacked by pawns, hanging (attacked, undefended), or pinned.
+    Threats,
+    /// Bishop pair, rooks on open files.
+    Pieces,
 }
 
 impl Term {
-    pub const COUNT: usize = 4;
+    pub const COUNT: usize = 8;
     pub const ALL: [Term; Term::COUNT] = [
         Term::Material,
         Term::Placement,
         Term::PassedPawns,
         Term::PawnStructure,
+        Term::Mobility,
+        Term::KingSafety,
+        Term::Threats,
+        Term::Pieces,
     ];
 
     pub fn name(self) -> &'static str {
@@ -53,6 +66,10 @@ impl Term {
             Term::Placement => "placement",
             Term::PassedPawns => "passed pawns",
             Term::PawnStructure => "pawn structure",
+            Term::Mobility => "mobility",
+            Term::KingSafety => "king safety",
+            Term::Threats => "threats",
+            Term::Pieces => "pieces",
         }
     }
 }
@@ -81,8 +98,37 @@ pub const DOUBLED: usize = ISOLATED + 1;
 pub const SUPPORTED: usize = DOUBLED + 1;
 /// A pawn with an own pawn beside it on the same rank.
 pub const PHALANX: usize = SUPPORTED + 1;
+/// Knight mobility by number of safe squares (0..=8).
+pub const MOBILITY_KNIGHT: usize = PHALANX + 1;
+/// Bishop mobility (0..=13).
+pub const MOBILITY_BISHOP: usize = MOBILITY_KNIGHT + 9;
+/// Rook mobility (0..=14).
+pub const MOBILITY_ROOK: usize = MOBILITY_BISHOP + 14;
+/// Queen mobility (0..=27).
+pub const MOBILITY_QUEEN: usize = MOBILITY_ROOK + 15;
+/// A knight, bishop, rook, or queen attacking the enemy king's zone.
+pub const KING_ATTACKERS: usize = MOBILITY_QUEEN + 28;
+/// Per attack on a square of the enemy king's zone.
+pub const KING_ZONE_HITS: usize = KING_ATTACKERS + 4;
+/// Per file around the own king: nearest own pawn in front, by rank distance
+/// (index 0 = no pawn in front).
+pub const KING_SHELTER: usize = KING_ZONE_HITS + 1;
+/// Per file around the own king without an own pawn.
+pub const KING_OPEN_FILE: usize = KING_SHELTER + 8;
+/// A knight, bishop, rook, or queen attacked by an enemy pawn.
+pub const THREAT_BY_PAWN: usize = KING_OPEN_FILE + 1;
+/// A piece attacked and not defended.
+pub const HANGING: usize = THREAT_BY_PAWN + 4;
+/// A piece pinned to its own king.
+pub const PINNED: usize = HANGING + 1;
+/// Two bishops or more.
+pub const BISHOP_PAIR: usize = PINNED + 1;
+/// A rook on a file without pawns.
+pub const ROOK_OPEN_FILE: usize = BISHOP_PAIR + 1;
+/// A rook on a file without own pawns (but with enemy pawns).
+pub const ROOK_SEMI_OPEN_FILE: usize = ROOK_OPEN_FILE + 1;
 /// Number of tunable (middlegame, endgame) parameters.
-pub const N_PARAMS: usize = PHALANX + 1;
+pub const N_PARAMS: usize = ROOK_SEMI_OPEN_FILE + 1;
 
 const _: () = assert!(
     W.len() == N_PARAMS,
@@ -130,6 +176,30 @@ pub fn param_name(param: usize) -> String {
         DOUBLED => "doubled".into(),
         SUPPORTED => "supported".into(),
         PHALANX => "phalanx".into(),
+        p if p < MOBILITY_BISHOP => format!("mobility knight {}", p - MOBILITY_KNIGHT),
+        p if p < MOBILITY_ROOK => format!("mobility bishop {}", p - MOBILITY_BISHOP),
+        p if p < MOBILITY_QUEEN => format!("mobility rook {}", p - MOBILITY_ROOK),
+        p if p < KING_ATTACKERS => format!("mobility queen {}", p - MOBILITY_QUEEN),
+        p if p < KING_ZONE_HITS => {
+            format!(
+                "king attacker {}",
+                ["knight", "bishop", "rook", "queen"][p - KING_ATTACKERS]
+            )
+        }
+        KING_ZONE_HITS => "king zone hits".into(),
+        p if p < KING_OPEN_FILE => format!("king shelter {}", p - KING_SHELTER),
+        KING_OPEN_FILE => "king open file".into(),
+        p if p < HANGING => {
+            format!(
+                "threat by pawn {}",
+                ["knight", "bishop", "rook", "queen"][p - THREAT_BY_PAWN]
+            )
+        }
+        HANGING => "hanging".into(),
+        PINNED => "pinned".into(),
+        BISHOP_PAIR => "bishop pair".into(),
+        ROOK_OPEN_FILE => "rook open file".into(),
+        ROOK_SEMI_OPEN_FILE => "rook semi-open file".into(),
         _ => format!("param {param}"),
     }
 }
@@ -299,6 +369,7 @@ fn eval_impl<T: Tracer>(pos: &Chess, t: &mut T) -> i32 {
         }
     }
     pawns::evaluate(board, t, &mut acc);
+    pieces::evaluate(board, t, &mut acc);
     (acc[Color::White as usize] - acc[Color::Black as usize]).taper(phase.min(MAX_PHASE))
 }
 
@@ -430,6 +501,34 @@ mod tests {
         // An enemy pawn on an adjacent file ahead also stops it.
         let fen = "4k3/2p5/8/3P4/8/8/8/4K3 w - - 0 1";
         assert_eq!(count(fen, PASSED_RANK + 4), 0);
+    }
+
+    #[test]
+    fn attack_terms_textbook_cases() {
+        // Knight on d4 sees 8 safe squares; a knight on a1 sees 2.
+        let fen = "4k3/8/8/8/3N4/8/8/N3K3 w - - 0 1";
+        assert_eq!(count(fen, MOBILITY_KNIGHT + 8), 1);
+        assert_eq!(count(fen, MOBILITY_KNIGHT + 2), 1);
+        // The black knight on c6 is attacked by the d5 pawn and nothing defends it.
+        let fen = "4k3/8/2n5/3P4/8/8/8/4K3 w - - 0 1";
+        assert_eq!(
+            count(fen, THREAT_BY_PAWN),
+            -1,
+            "black knight attacked by a pawn"
+        );
+        assert_eq!(count(fen, HANGING), -1, "and nothing defends it");
+        // The white knight on e2 is pinned by the rook on e8 to the king on e1.
+        let fen = "4r1k1/8/8/8/8/8/4N3/4K3 w - - 0 1";
+        assert_eq!(count(fen, PINNED), 1);
+        // Bishop pair for White; rook on the open d-file for Black.
+        let fen = "3rk3/8/8/8/8/8/8/2B1KB2 w - - 0 1";
+        assert_eq!(count(fen, BISHOP_PAIR), 1);
+        assert_eq!(count(fen, ROOK_OPEN_FILE), -1);
+        // Castled king with f2/g2/h2: three shelter pawns one rank ahead; the black
+        // king on e8 has no pawns at all: three open files.
+        let fen = "4k3/8/8/8/8/8/5PPP/6K1 w - - 0 1";
+        assert_eq!(count(fen, KING_SHELTER + 1), 3);
+        assert_eq!(count(fen, KING_OPEN_FILE), -3);
     }
 
     #[test]

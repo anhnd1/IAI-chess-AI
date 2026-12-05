@@ -4,7 +4,7 @@
 
 use super::score::S;
 
-pub const W: [S; 427] = [
+pub const W: [S; 516] = [
     S::new(98, 136),   // value pawn
     S::new(305, 265),  // value knight
     S::new(342, 293),  // value bishop
@@ -432,4 +432,93 @@ pub const W: [S; 427] = [
     S::new(0, 0),      // doubled
     S::new(0, 0),      // supported
     S::new(0, 0),      // phalanx
+    S::new(0, 0),      // mobility knight 0
+    S::new(0, 0),      // mobility knight 1
+    S::new(0, 0),      // mobility knight 2
+    S::new(0, 0),      // mobility knight 3
+    S::new(0, 0),      // mobility knight 4
+    S::new(0, 0),      // mobility knight 5
+    S::new(0, 0),      // mobility knight 6
+    S::new(0, 0),      // mobility knight 7
+    S::new(0, 0),      // mobility knight 8
+    S::new(0, 0),      // mobility bishop 0
+    S::new(0, 0),      // mobility bishop 1
+    S::new(0, 0),      // mobility bishop 2
+    S::new(0, 0),      // mobility bishop 3
+    S::new(0, 0),      // mobility bishop 4
+    S::new(0, 0),      // mobility bishop 5
+    S::new(0, 0),      // mobility bishop 6
+    S::new(0, 0),      // mobility bishop 7
+    S::new(0, 0),      // mobility bishop 8
+    S::new(0, 0),      // mobility bishop 9
+    S::new(0, 0),      // mobility bishop 10
+    S::new(0, 0),      // mobility bishop 11
+    S::new(0, 0),      // mobility bishop 12
+    S::new(0, 0),      // mobility bishop 13
+    S::new(0, 0),      // mobility rook 0
+    S::new(0, 0),      // mobility rook 1
+    S::new(0, 0),      // mobility rook 2
+    S::new(0, 0),      // mobility rook 3
+    S::new(0, 0),      // mobility rook 4
+    S::new(0, 0),      // mobility rook 5
+    S::new(0, 0),      // mobility rook 6
+    S::new(0, 0),      // mobility rook 7
+    S::new(0, 0),      // mobility rook 8
+    S::new(0, 0),      // mobility rook 9
+    S::new(0, 0),      // mobility rook 10
+    S::new(0, 0),      // mobility rook 11
+    S::new(0, 0),      // mobility rook 12
+    S::new(0, 0),      // mobility rook 13
+    S::new(0, 0),      // mobility rook 14
+    S::new(0, 0),      // mobility queen 0
+    S::new(0, 0),      // mobility queen 1
+    S::new(0, 0),      // mobility queen 2
+    S::new(0, 0),      // mobility queen 3
+    S::new(0, 0),      // mobility queen 4
+    S::new(0, 0),      // mobility queen 5
+    S::new(0, 0),      // mobility queen 6
+    S::new(0, 0),      // mobility queen 7
+    S::new(0, 0),      // mobility queen 8
+    S::new(0, 0),      // mobility queen 9
+    S::new(0, 0),      // mobility queen 10
+    S::new(0, 0),      // mobility queen 11
+    S::new(0, 0),      // mobility queen 12
+    S::new(0, 0),      // mobility queen 13
+    S::new(0, 0),      // mobility queen 14
+    S::new(0, 0),      // mobility queen 15
+    S::new(0, 0),      // mobility queen 16
+    S::new(0, 0),      // mobility queen 17
+    S::new(0, 0),      // mobility queen 18
+    S::new(0, 0),      // mobility queen 19
+    S::new(0, 0),      // mobility queen 20
+    S::new(0, 0),      // mobility queen 21
+    S::new(0, 0),      // mobility queen 22
+    S::new(0, 0),      // mobility queen 23
+    S::new(0, 0),      // mobility queen 24
+    S::new(0, 0),      // mobility queen 25
+    S::new(0, 0),      // mobility queen 26
+    S::new(0, 0),      // mobility queen 27
+    S::new(0, 0),      // king attacker knight
+    S::new(0, 0),      // king attacker bishop
+    S::new(0, 0),      // king attacker rook
+    S::new(0, 0),      // king attacker queen
+    S::new(0, 0),      // king zone hits
+    S::new(0, 0),      // king shelter 0
+    S::new(0, 0),      // king shelter 1
+    S::new(0, 0),      // king shelter 2
+    S::new(0, 0),      // king shelter 3
+    S::new(0, 0),      // king shelter 4
+    S::new(0, 0),      // king shelter 5
+    S::new(0, 0),      // king shelter 6
+    S::new(0, 0),      // king shelter 7
+    S::new(0, 0),      // king open file
+    S::new(0, 0),      // threat by pawn knight
+    S::new(0, 0),      // threat by pawn bishop
+    S::new(0, 0),      // threat by pawn rook
+    S::new(0, 0),      // threat by pawn queen
+    S::new(0, 0),      // hanging
+    S::new(0, 0),      // pinned
+    S::new(0, 0),      // bishop pair
+    S::new(0, 0),      // rook open file
+    S::new(0, 0),      // rook semi-open file
 ];
