@@ -15,6 +15,13 @@
 - "Play from here": from any position you are reviewing or browsing, start a game vs Andy or two players; the original game is kept and one click brings it back.
 - Redesigned layout: New game and Review game side by side; one side panel with game info, review, moves, and grouped actions.
 - Cleaner openings: the default book is now `andy-book.bin`, the old book with unsound moves removed after an engine check (`tools/clean_book.py`); variety among sound moves is kept. Andy also double-checks each book move with a short search of its own and leaves the book when the move scores clearly worse than its own choice (`BookGuard` option).
+- Much stronger search, every step tested in engine-vs-engine matches (about +400 Elo in self-play at 10+0.1 over the previous version):
+  - captures ordered and pruned by static exchange evaluation (losing captures last; skipped in the quiescence search), plus delta pruning;
+  - principal variation search with late move reductions (root moves are never reduced, so quiet sacrifices at the root keep full depth);
+  - reverse futility, futility, and late move pruning near the leaves (never in check or for checks);
+  - internal iterative reduction;
+  - moves generated only after the transposition-table probe (faster, same result).
+- Contempt: a draw counts as slightly worse than equal for Andy (UCI option `Contempt`, default 20 cp), so it plays on in equal positions but still takes a draw when everything else is worse. The eval bar uses 0.
 - Match tooling for development: `tools/sprt.ps1` (is a change stronger?) and `tools/gauntlet.ps1` (rating against Stockfish at fixed strength levels).
 
 ## v0.5 (2026-12-03)
