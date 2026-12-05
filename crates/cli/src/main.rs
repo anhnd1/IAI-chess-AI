@@ -4,6 +4,7 @@
 //!   andy                         UCI mode (what chess GUIs run)
 //!   andy bench [depth]           fixed-depth search over built-in positions
 //!   andy book <file> [fen]       list book moves for a position
+//!   andy eval [fen]              the static evaluation, term by term
 //!   andy search <depth> [fen]    search a position, printing each iteration
 //!   andy review <uci moves...>   review a game from the start position
 //!   andy perft <depth> [fen]     count legal move paths
@@ -27,6 +28,7 @@ fn main() -> ExitCode {
         }
         Some("bench") => run_bench(&args[1..]),
         Some("book") => run_book(&args[1..]),
+        Some("eval") => run_eval(&args[1..]),
         Some("search") => run_search(&args[1..]),
         Some("review") => run_review(&args[1..]),
         Some(cmd @ ("perft" | "divide")) => run_perft(cmd, &args[1..]),
@@ -35,7 +37,7 @@ fn main() -> ExitCode {
             Ok(())
         }
         Some(other) => Err(format!(
-            "unknown command `{other}`; expected: uci, bench, search, perft, divide, --version"
+            "unknown command `{other}`; expected: uci, bench, book, eval, search, review, perft, divide, --version"
         )),
     };
     match result {
@@ -93,6 +95,36 @@ fn run_book(args: &[String]) -> Result<(), String> {
         let share = f64::from(w) * 100.0 / f64::from(total.max(1));
         println!("{:6} {:6} {:5.1}%", uci_move(&m), w, share);
     }
+    Ok(())
+}
+
+/// `andy eval [fen]`: the static evaluation broken down by term family.
+fn run_eval(args: &[String]) -> Result<(), String> {
+    use andy_engine::eval::{self, Term};
+    let pos = if args.is_empty() {
+        Position::startpos()
+    } else {
+        Position::from_fen(&args.join(" ")).map_err(|e| e.to_string())?
+    };
+    let t = eval::trace(pos.chess());
+    println!("phase {}/{} (24 = middlegame)", t.phase, eval::MAX_PHASE);
+    println!(
+        "{:<12} {:>13} {:>13} {:>8}",
+        "term", "white mg/eg", "black mg/eg", "blended"
+    );
+    for term in Term::ALL {
+        let [black, white] = t.families[term as usize];
+        println!(
+            "{:<12} {:>6}/{:<6} {:>6}/{:<6} {:>8}",
+            term.name(),
+            white.mg,
+            white.eg,
+            black.mg,
+            black.eg,
+            t.blended[term as usize]
+        );
+    }
+    println!("total (white's view) {:+} cp", t.total);
     Ok(())
 }
 

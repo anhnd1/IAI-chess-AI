@@ -7,7 +7,6 @@ pub mod book;
 pub mod eval;
 pub mod perft;
 pub mod position;
-mod pst;
 pub mod rng;
 pub mod search;
 pub mod see;

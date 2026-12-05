@@ -33,6 +33,7 @@ The engine also works in any UCI chess GUI: point the GUI at `target/release/and
 cargo test --workspace
 andy bench                   # fixed-depth search signature + speed
 andy search <depth> [fen]    # search a position and print each iteration
+andy eval [fen]              # static evaluation, term by term
 andy review <uci moves...>   # rate and explain every move of a game
 andy perft <depth> [fen]     # move generation check (also: divide)
 andy book <file> [fen]       # list opening book moves
