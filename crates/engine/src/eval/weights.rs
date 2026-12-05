@@ -1,424 +1,435 @@
-//! Evaluation weights, (middlegame, endgame) pairs in centipawns.
-//!
-//! Piece values are the average of the old folded tables; the piece-square tables
-//! hold what is left (positive = better square). Tables are laid out as seen from
-//! White: the first row is rank 8. Index with `sq ^ 56` for White, `sq` for Black.
-//! Hand-maintained until the tuner writes this file.
+//! Evaluation weights: (middlegame, endgame) pairs in centipawns, one per
+//! parameter, in the order of the index constants in `eval/mod.rs`. Written by
+//! `andy tune`; edit by hand only to add a parameter (at weight 0).
 
 use super::score::S;
 
-/// Piece values by role (pawn, knight, bishop, rook, queen, king).
-pub const PIECE_VALUE: [S; 6] = [
-    S::new(98, 136),  // Pawn
-    S::new(305, 265), // Knight
-    S::new(342, 293), // Bishop
-    S::new(482, 500), // Rook
-    S::new(910, 927), // Queen
-    S::new(0, 0),     // King
-];
-
-/// Piece-square bonuses by role, relative to the piece value.
-pub const PSQT: [[S; 64]; 6] = [
-    // Pawn
-    [
-        S::new(2, -36),
-        S::new(2, -36),
-        S::new(2, -36),
-        S::new(2, -36),
-        S::new(2, -36),
-        S::new(2, -36),
-        S::new(2, -36),
-        S::new(2, -36),
-        S::new(78, 141),
-        S::new(116, 134),
-        S::new(49, 116),
-        S::new(96, 93),
-        S::new(91, 104),
-        S::new(116, 97),
-        S::new(34, 128),
-        S::new(-21, 149),
-        S::new(-16, 54),
-        S::new(-10, 61),
-        S::new(8, 46),
-        S::new(15, 32),
-        S::new(52, 19),
-        S::new(48, 14),
-        S::new(12, 44),
-        S::new(-25, 45),
-        S::new(-31, -8),
-        S::new(-5, -19),
-        S::new(-15, -28),
-        S::new(-3, -34),
-        S::new(-1, -43),
-        S::new(-6, -36),
-        S::new(1, -26),
-        S::new(-35, -26),
-        S::new(-43, -29),
-        S::new(-24, -35),
-        S::new(-18, -47),
-        S::new(-9, -51),
-        S::new(-4, -50),
-        S::new(-12, -53),
-        S::new(-8, -44),
-        S::new(-43, -45),
-        S::new(-43, -40),
-        S::new(-28, -40),
-        S::new(-30, -51),
-        S::new(-29, -44),
-        S::new(-22, -48),
-        S::new(-17, -53),
-        S::new(3, -51),
-        S::new(-32, -54),
-        S::new(-46, -29),
-        S::new(-14, -37),
-        S::new(-32, -39),
-        S::new(-38, -39),
-        S::new(-29, -36),
-        S::new(1, -47),
-        S::new(19, -47),
-        S::new(-38, -52),
-        S::new(2, -36),
-        S::new(2, -36),
-        S::new(2, -36),
-        S::new(2, -36),
-        S::new(2, -36),
-        S::new(2, -36),
-        S::new(2, -36),
-        S::new(2, -36),
-    ],
-    // Knight
-    [
-        S::new(-189, -36),
-        S::new(-77, -29),
-        S::new(-34, 4),
-        S::new(-35, -15),
-        S::new(33, -8),
-        S::new(-92, -16),
-        S::new(-27, -46),
-        S::new(-114, -77),
-        S::new(-80, -13),
-        S::new(-58, 9),
-        S::new(48, -2),
-        S::new(26, 16),
-        S::new(16, 8),
-        S::new(55, -7),
-        S::new(-5, -5),
-        S::new(-24, -36),
-        S::new(-47, -12),
-        S::new(49, -1),
-        S::new(38, 25),
-        S::new(57, 24),
-        S::new(84, 13),
-        S::new(123, 10),
-        S::new(70, -2),
-        S::new(42, -22),
-        S::new(-5, 2),
-        S::new(27, 15),
-        S::new(20, 34),
-        S::new(55, 36),
-        S::new(44, 34),
-        S::new(74, 28),
-        S::new(34, 20),
-        S::new(28, -1),
-        S::new(-7, -2),
-        S::new(17, 8),
-        S::new(20, 28),
-        S::new(16, 36),
-        S::new(32, 31),
-        S::new(27, 28),
-        S::new(27, 19),
-        S::new(-2, -4),
-        S::new(-18, -7),
-        S::new(-8, 11),
-        S::new(11, 13),
-        S::new(14, 25),
-        S::new(22, 22),
-        S::new(15, 9),
-        S::new(22, -5),
-        S::new(-11, -10),
-        S::new(-29, -24),
-        S::new(-46, -6),
-        S::new(-5, 5),
-        S::new(-1, 12),
-        S::new(3, 11),
-        S::new(17, -3),
-        S::new(-9, -5),
-        S::new(-13, -28),
-        S::new(-97, -12),
-        S::new(-15, -32),
-        S::new(-48, -7),
-        S::new(-31, -1),
-        S::new(-9, -4),
-        S::new(-21, -5),
-        S::new(-12, -31),
-        S::new(-21, -50),
-    ],
-    // Bishop
-    [
-        S::new(-50, -5),
-        S::new(-4, -15),
-        S::new(-88, -6),
-        S::new(-59, -1),
-        S::new(-43, 0),
-        S::new(-48, -3),
-        S::new(-5, -6),
-        S::new(-19, -16),
-        S::new(-26, -4),
-        S::new(0, 1),
-        S::new(-23, 8),
-        S::new(-23, -5),
-        S::new(18, 3),
-        S::new(43, -4),
-        S::new(1, 1),
-        S::new(-47, -12),
-        S::new(0, -1),
-        S::new(35, -4),
-        S::new(31, 3),
-        S::new(32, -1),
-        S::new(26, 3),
-        S::new(50, 7),
-        S::new(43, 3),
-        S::new(21, 0),
-        S::new(-10, 0),
-        S::new(-4, 9),
-        S::new(14, 12),
-        S::new(42, 12),
-        S::new(28, 13),
-        S::new(38, 9),
-        S::new(-5, 3),
-        S::new(-1, 4),
-        S::new(-15, -4),
-        S::new(12, 0),
-        S::new(11, 11),
-        S::new(24, 15),
-        S::new(31, 5),
-        S::new(4, 8),
-        S::new(3, -2),
-        S::new(-1, -5),
-        S::new(-7, -8),
-        S::new(8, 1),
-        S::new(9, 11),
-        S::new(5, 10),
-        S::new(10, 13),
-        S::new(19, 1),
-        S::new(8, -3),
-        S::new(2, -13),
-        S::new(-9, -8),
-        S::new(12, -9),
-        S::new(12, -2),
-        S::new(-3, 6),
-        S::new(2, 7),
-        S::new(11, -3),
-        S::new(25, -9),
-        S::new(-9, -22),
-        S::new(-33, -16),
-        S::new(-1, -1),
-        S::new(0, -7),
-        S::new(-17, 2),
-        S::new(-8, 1),
-        S::new(-10, -5),
-        S::new(-40, -3),
-        S::new(-29, -8),
-    ],
-    // Rook
-    [
-        S::new(11, 6),
-        S::new(29, 0),
-        S::new(5, 8),
-        S::new(33, 2),
-        S::new(32, 4),
-        S::new(1, 7),
-        S::new(3, 5),
-        S::new(13, 3),
-        S::new(11, 5),
-        S::new(16, 6),
-        S::new(47, 2),
-        S::new(52, 2),
-        S::new(64, -9),
-        S::new(62, -3),
-        S::new(1, 6),
-        S::new(26, 1),
-        S::new(-17, 4),
-        S::new(8, 3),
-        S::new(17, -1),
-        S::new(15, 0),
-        S::new(1, 0),
-        S::new(37, -5),
-        S::new(49, -4),
-        S::new(-2, -4),
-        S::new(-34, 3),
-        S::new(-18, 2),
-        S::new(-6, 10),
-        S::new(13, 0),
-        S::new(2, 2),
-        S::new(24, 4),
-        S::new(-15, 0),
-        S::new(-27, 5),
-        S::new(-40, 5),
-        S::new(-31, 9),
-        S::new(-14, 9),
-        S::new(-12, 6),
-        S::new(-6, 4),
-        S::new(-10, 3),
-        S::new(16, -4),
-        S::new(-28, -5),
-        S::new(-41, 0),
-        S::new(-21, 3),
-        S::new(-14, 0),
-        S::new(-17, 5),
-        S::new(-4, -2),
-        S::new(-1, -2),
-        S::new(-4, -1),
-        S::new(-30, -11),
-        S::new(-39, -4),
-        S::new(-10, -5),
-        S::new(-15, 2),
-        S::new(-6, 5),
-        S::new(1, -2),
-        S::new(18, -2),
-        S::new(5, -9),
-        S::new(-59, -1),
-        S::new(-23, -8),
-        S::new(-19, -3),
-        S::new(-12, -2),
-        S::new(-3, -4),
-        S::new(-2, -7),
-        S::new(-2, -7),
-        S::new(-36, -3),
-        S::new(-24, -20),
-    ],
-    // Queen
-    [
-        S::new(-45, -9),
-        S::new(-8, 10),
-        S::new(12, 16),
-        S::new(1, 18),
-        S::new(54, 7),
-        S::new(38, -1),
-        S::new(23, -3),
-        S::new(18, 15),
-        S::new(-24, -20),
-        S::new(-45, 18),
-        S::new(-7, 19),
-        S::new(11, 24),
-        S::new(-22, 55),
-        S::new(41, 6),
-        S::new(13, 1),
-        S::new(30, -15),
-        S::new(-8, -31),
-        S::new(-9, -6),
-        S::new(-3, -1),
-        S::new(9, 40),
-        S::new(26, 36),
-        S::new(68, 10),
-        S::new(55, -3),
-        S::new(56, -12),
-        S::new(-29, -1),
-        S::new(-25, 17),
-        S::new(-13, 12),
-        S::new(-16, 35),
-        S::new(-12, 56),
-        S::new(19, 30),
-        S::new(-4, 54),
-        S::new(5, 23),
-        S::new(-3, -34),
-        S::new(-26, 22),
-        S::new(-11, 15),
-        S::new(-14, 43),
-        S::new(-6, 25),
-        S::new(-4, 29),
-        S::new(2, 26),
-        S::new(1, 9),
-        S::new(-15, -16),
-        S::new(6, -35),
-        S::new(-10, 6),
-        S::new(-8, 1),
-        S::new(-6, 7),
-        S::new(2, 15),
-        S::new(14, 7),
-        S::new(7, -3),
-        S::new(-36, -20),
-        S::new(-11, -29),
-        S::new(8, -44),
-        S::new(-2, -24),
-        S::new(5, -24),
-        S::new(14, -34),
-        S::new(1, -41),
-        S::new(-4, -39),
-        S::new(-4, -41),
-        S::new(-11, -40),
-        S::new(-4, -37),
-        S::new(8, -55),
-        S::new(-12, -11),
-        S::new(-20, -37),
-        S::new(-32, -21),
-        S::new(-52, -48),
-    ],
-    // King
-    [
-        S::new(-11, -74),
-        S::new(70, -43),
-        S::new(55, -23),
-        S::new(31, -25),
-        S::new(-37, -11),
-        S::new(-16, 10),
-        S::new(22, 1),
-        S::new(22, -12),
-        S::new(37, -18),
-        S::new(24, 6),
-        S::new(25, 4),
-        S::new(36, 9),
-        S::new(16, 7),
-        S::new(8, 26),
-        S::new(-12, 14),
-        S::new(-31, 8),
-        S::new(33, -3),
-        S::new(26, 6),
-        S::new(42, 10),
-        S::new(11, 6),
-        S::new(11, 8),
-        S::new(40, 24),
-        S::new(35, 27),
-        S::new(-2, 3),
-        S::new(0, -16),
-        S::new(-9, 8),
-        S::new(1, 13),
-        S::new(-21, 20),
-        S::new(-20, 14),
-        S::new(-22, 19),
-        S::new(-15, 10),
-        S::new(-60, -3),
-        S::new(-25, -25),
-        S::new(16, -14),
-        S::new(-27, 13),
-        S::new(-67, 20),
-        S::new(-81, 24),
-        S::new(-58, 15),
-        S::new(-40, 1),
-        S::new(-62, -15),
-        S::new(7, -27),
-        S::new(-2, -10),
-        S::new(-37, 9),
-        S::new(-77, 20),
-        S::new(-79, 23),
-        S::new(-60, 14),
-        S::new(-23, 2),
-        S::new(-26, -12),
-        S::new(12, -32),
-        S::new(15, -17),
-        S::new(-13, 4),
-        S::new(-72, 14),
-        S::new(-56, 15),
-        S::new(-28, 5),
-        S::new(15, -10),
-        S::new(17, -22),
-        S::new(-6, -55),
-        S::new(44, -40),
-        S::new(29, -23),
-        S::new(-58, -6),
-        S::new(8, -20),
-        S::new(-25, -8),
-        S::new(34, -28),
-        S::new(28, -47),
-    ],
+pub const W: [S; 427] = [
+    S::new(98, 136),   // value pawn
+    S::new(305, 265),  // value knight
+    S::new(342, 293),  // value bishop
+    S::new(482, 500),  // value rook
+    S::new(910, 927),  // value queen
+    S::new(0, 0),      // value king
+    S::new(2, -36),    // square pawn a8
+    S::new(2, -36),    // square pawn b8
+    S::new(2, -36),    // square pawn c8
+    S::new(2, -36),    // square pawn d8
+    S::new(2, -36),    // square pawn e8
+    S::new(2, -36),    // square pawn f8
+    S::new(2, -36),    // square pawn g8
+    S::new(2, -36),    // square pawn h8
+    S::new(78, 141),   // square pawn a7
+    S::new(116, 134),  // square pawn b7
+    S::new(49, 116),   // square pawn c7
+    S::new(96, 93),    // square pawn d7
+    S::new(91, 104),   // square pawn e7
+    S::new(116, 97),   // square pawn f7
+    S::new(34, 128),   // square pawn g7
+    S::new(-21, 149),  // square pawn h7
+    S::new(-16, 54),   // square pawn a6
+    S::new(-10, 61),   // square pawn b6
+    S::new(8, 46),     // square pawn c6
+    S::new(15, 32),    // square pawn d6
+    S::new(52, 19),    // square pawn e6
+    S::new(48, 14),    // square pawn f6
+    S::new(12, 44),    // square pawn g6
+    S::new(-25, 45),   // square pawn h6
+    S::new(-31, -8),   // square pawn a5
+    S::new(-5, -19),   // square pawn b5
+    S::new(-15, -28),  // square pawn c5
+    S::new(-3, -34),   // square pawn d5
+    S::new(-1, -43),   // square pawn e5
+    S::new(-6, -36),   // square pawn f5
+    S::new(1, -26),    // square pawn g5
+    S::new(-35, -26),  // square pawn h5
+    S::new(-43, -29),  // square pawn a4
+    S::new(-24, -35),  // square pawn b4
+    S::new(-18, -47),  // square pawn c4
+    S::new(-9, -51),   // square pawn d4
+    S::new(-4, -50),   // square pawn e4
+    S::new(-12, -53),  // square pawn f4
+    S::new(-8, -44),   // square pawn g4
+    S::new(-43, -45),  // square pawn h4
+    S::new(-43, -40),  // square pawn a3
+    S::new(-28, -40),  // square pawn b3
+    S::new(-30, -51),  // square pawn c3
+    S::new(-29, -44),  // square pawn d3
+    S::new(-22, -48),  // square pawn e3
+    S::new(-17, -53),  // square pawn f3
+    S::new(3, -51),    // square pawn g3
+    S::new(-32, -54),  // square pawn h3
+    S::new(-46, -29),  // square pawn a2
+    S::new(-14, -37),  // square pawn b2
+    S::new(-32, -39),  // square pawn c2
+    S::new(-38, -39),  // square pawn d2
+    S::new(-29, -36),  // square pawn e2
+    S::new(1, -47),    // square pawn f2
+    S::new(19, -47),   // square pawn g2
+    S::new(-38, -52),  // square pawn h2
+    S::new(2, -36),    // square pawn a1
+    S::new(2, -36),    // square pawn b1
+    S::new(2, -36),    // square pawn c1
+    S::new(2, -36),    // square pawn d1
+    S::new(2, -36),    // square pawn e1
+    S::new(2, -36),    // square pawn f1
+    S::new(2, -36),    // square pawn g1
+    S::new(2, -36),    // square pawn h1
+    S::new(-189, -36), // square knight a8
+    S::new(-77, -29),  // square knight b8
+    S::new(-34, 4),    // square knight c8
+    S::new(-35, -15),  // square knight d8
+    S::new(33, -8),    // square knight e8
+    S::new(-92, -16),  // square knight f8
+    S::new(-27, -46),  // square knight g8
+    S::new(-114, -77), // square knight h8
+    S::new(-80, -13),  // square knight a7
+    S::new(-58, 9),    // square knight b7
+    S::new(48, -2),    // square knight c7
+    S::new(26, 16),    // square knight d7
+    S::new(16, 8),     // square knight e7
+    S::new(55, -7),    // square knight f7
+    S::new(-5, -5),    // square knight g7
+    S::new(-24, -36),  // square knight h7
+    S::new(-47, -12),  // square knight a6
+    S::new(49, -1),    // square knight b6
+    S::new(38, 25),    // square knight c6
+    S::new(57, 24),    // square knight d6
+    S::new(84, 13),    // square knight e6
+    S::new(123, 10),   // square knight f6
+    S::new(70, -2),    // square knight g6
+    S::new(42, -22),   // square knight h6
+    S::new(-5, 2),     // square knight a5
+    S::new(27, 15),    // square knight b5
+    S::new(20, 34),    // square knight c5
+    S::new(55, 36),    // square knight d5
+    S::new(44, 34),    // square knight e5
+    S::new(74, 28),    // square knight f5
+    S::new(34, 20),    // square knight g5
+    S::new(28, -1),    // square knight h5
+    S::new(-7, -2),    // square knight a4
+    S::new(17, 8),     // square knight b4
+    S::new(20, 28),    // square knight c4
+    S::new(16, 36),    // square knight d4
+    S::new(32, 31),    // square knight e4
+    S::new(27, 28),    // square knight f4
+    S::new(27, 19),    // square knight g4
+    S::new(-2, -4),    // square knight h4
+    S::new(-18, -7),   // square knight a3
+    S::new(-8, 11),    // square knight b3
+    S::new(11, 13),    // square knight c3
+    S::new(14, 25),    // square knight d3
+    S::new(22, 22),    // square knight e3
+    S::new(15, 9),     // square knight f3
+    S::new(22, -5),    // square knight g3
+    S::new(-11, -10),  // square knight h3
+    S::new(-29, -24),  // square knight a2
+    S::new(-46, -6),   // square knight b2
+    S::new(-5, 5),     // square knight c2
+    S::new(-1, 12),    // square knight d2
+    S::new(3, 11),     // square knight e2
+    S::new(17, -3),    // square knight f2
+    S::new(-9, -5),    // square knight g2
+    S::new(-13, -28),  // square knight h2
+    S::new(-97, -12),  // square knight a1
+    S::new(-15, -32),  // square knight b1
+    S::new(-48, -7),   // square knight c1
+    S::new(-31, -1),   // square knight d1
+    S::new(-9, -4),    // square knight e1
+    S::new(-21, -5),   // square knight f1
+    S::new(-12, -31),  // square knight g1
+    S::new(-21, -50),  // square knight h1
+    S::new(-50, -5),   // square bishop a8
+    S::new(-4, -15),   // square bishop b8
+    S::new(-88, -6),   // square bishop c8
+    S::new(-59, -1),   // square bishop d8
+    S::new(-43, 0),    // square bishop e8
+    S::new(-48, -3),   // square bishop f8
+    S::new(-5, -6),    // square bishop g8
+    S::new(-19, -16),  // square bishop h8
+    S::new(-26, -4),   // square bishop a7
+    S::new(0, 1),      // square bishop b7
+    S::new(-23, 8),    // square bishop c7
+    S::new(-23, -5),   // square bishop d7
+    S::new(18, 3),     // square bishop e7
+    S::new(43, -4),    // square bishop f7
+    S::new(1, 1),      // square bishop g7
+    S::new(-47, -12),  // square bishop h7
+    S::new(0, -1),     // square bishop a6
+    S::new(35, -4),    // square bishop b6
+    S::new(31, 3),     // square bishop c6
+    S::new(32, -1),    // square bishop d6
+    S::new(26, 3),     // square bishop e6
+    S::new(50, 7),     // square bishop f6
+    S::new(43, 3),     // square bishop g6
+    S::new(21, 0),     // square bishop h6
+    S::new(-10, 0),    // square bishop a5
+    S::new(-4, 9),     // square bishop b5
+    S::new(14, 12),    // square bishop c5
+    S::new(42, 12),    // square bishop d5
+    S::new(28, 13),    // square bishop e5
+    S::new(38, 9),     // square bishop f5
+    S::new(-5, 3),     // square bishop g5
+    S::new(-1, 4),     // square bishop h5
+    S::new(-15, -4),   // square bishop a4
+    S::new(12, 0),     // square bishop b4
+    S::new(11, 11),    // square bishop c4
+    S::new(24, 15),    // square bishop d4
+    S::new(31, 5),     // square bishop e4
+    S::new(4, 8),      // square bishop f4
+    S::new(3, -2),     // square bishop g4
+    S::new(-1, -5),    // square bishop h4
+    S::new(-7, -8),    // square bishop a3
+    S::new(8, 1),      // square bishop b3
+    S::new(9, 11),     // square bishop c3
+    S::new(5, 10),     // square bishop d3
+    S::new(10, 13),    // square bishop e3
+    S::new(19, 1),     // square bishop f3
+    S::new(8, -3),     // square bishop g3
+    S::new(2, -13),    // square bishop h3
+    S::new(-9, -8),    // square bishop a2
+    S::new(12, -9),    // square bishop b2
+    S::new(12, -2),    // square bishop c2
+    S::new(-3, 6),     // square bishop d2
+    S::new(2, 7),      // square bishop e2
+    S::new(11, -3),    // square bishop f2
+    S::new(25, -9),    // square bishop g2
+    S::new(-9, -22),   // square bishop h2
+    S::new(-33, -16),  // square bishop a1
+    S::new(-1, -1),    // square bishop b1
+    S::new(0, -7),     // square bishop c1
+    S::new(-17, 2),    // square bishop d1
+    S::new(-8, 1),     // square bishop e1
+    S::new(-10, -5),   // square bishop f1
+    S::new(-40, -3),   // square bishop g1
+    S::new(-29, -8),   // square bishop h1
+    S::new(11, 6),     // square rook a8
+    S::new(29, 0),     // square rook b8
+    S::new(5, 8),      // square rook c8
+    S::new(33, 2),     // square rook d8
+    S::new(32, 4),     // square rook e8
+    S::new(1, 7),      // square rook f8
+    S::new(3, 5),      // square rook g8
+    S::new(13, 3),     // square rook h8
+    S::new(11, 5),     // square rook a7
+    S::new(16, 6),     // square rook b7
+    S::new(47, 2),     // square rook c7
+    S::new(52, 2),     // square rook d7
+    S::new(64, -9),    // square rook e7
+    S::new(62, -3),    // square rook f7
+    S::new(1, 6),      // square rook g7
+    S::new(26, 1),     // square rook h7
+    S::new(-17, 4),    // square rook a6
+    S::new(8, 3),      // square rook b6
+    S::new(17, -1),    // square rook c6
+    S::new(15, 0),     // square rook d6
+    S::new(1, 0),      // square rook e6
+    S::new(37, -5),    // square rook f6
+    S::new(49, -4),    // square rook g6
+    S::new(-2, -4),    // square rook h6
+    S::new(-34, 3),    // square rook a5
+    S::new(-18, 2),    // square rook b5
+    S::new(-6, 10),    // square rook c5
+    S::new(13, 0),     // square rook d5
+    S::new(2, 2),      // square rook e5
+    S::new(24, 4),     // square rook f5
+    S::new(-15, 0),    // square rook g5
+    S::new(-27, 5),    // square rook h5
+    S::new(-40, 5),    // square rook a4
+    S::new(-31, 9),    // square rook b4
+    S::new(-14, 9),    // square rook c4
+    S::new(-12, 6),    // square rook d4
+    S::new(-6, 4),     // square rook e4
+    S::new(-10, 3),    // square rook f4
+    S::new(16, -4),    // square rook g4
+    S::new(-28, -5),   // square rook h4
+    S::new(-41, 0),    // square rook a3
+    S::new(-21, 3),    // square rook b3
+    S::new(-14, 0),    // square rook c3
+    S::new(-17, 5),    // square rook d3
+    S::new(-4, -2),    // square rook e3
+    S::new(-1, -2),    // square rook f3
+    S::new(-4, -1),    // square rook g3
+    S::new(-30, -11),  // square rook h3
+    S::new(-39, -4),   // square rook a2
+    S::new(-10, -5),   // square rook b2
+    S::new(-15, 2),    // square rook c2
+    S::new(-6, 5),     // square rook d2
+    S::new(1, -2),     // square rook e2
+    S::new(18, -2),    // square rook f2
+    S::new(5, -9),     // square rook g2
+    S::new(-59, -1),   // square rook h2
+    S::new(-23, -8),   // square rook a1
+    S::new(-19, -3),   // square rook b1
+    S::new(-12, -2),   // square rook c1
+    S::new(-3, -4),    // square rook d1
+    S::new(-2, -7),    // square rook e1
+    S::new(-2, -7),    // square rook f1
+    S::new(-36, -3),   // square rook g1
+    S::new(-24, -20),  // square rook h1
+    S::new(-45, -9),   // square queen a8
+    S::new(-8, 10),    // square queen b8
+    S::new(12, 16),    // square queen c8
+    S::new(1, 18),     // square queen d8
+    S::new(54, 7),     // square queen e8
+    S::new(38, -1),    // square queen f8
+    S::new(23, -3),    // square queen g8
+    S::new(18, 15),    // square queen h8
+    S::new(-24, -20),  // square queen a7
+    S::new(-45, 18),   // square queen b7
+    S::new(-7, 19),    // square queen c7
+    S::new(11, 24),    // square queen d7
+    S::new(-22, 55),   // square queen e7
+    S::new(41, 6),     // square queen f7
+    S::new(13, 1),     // square queen g7
+    S::new(30, -15),   // square queen h7
+    S::new(-8, -31),   // square queen a6
+    S::new(-9, -6),    // square queen b6
+    S::new(-3, -1),    // square queen c6
+    S::new(9, 40),     // square queen d6
+    S::new(26, 36),    // square queen e6
+    S::new(68, 10),    // square queen f6
+    S::new(55, -3),    // square queen g6
+    S::new(56, -12),   // square queen h6
+    S::new(-29, -1),   // square queen a5
+    S::new(-25, 17),   // square queen b5
+    S::new(-13, 12),   // square queen c5
+    S::new(-16, 35),   // square queen d5
+    S::new(-12, 56),   // square queen e5
+    S::new(19, 30),    // square queen f5
+    S::new(-4, 54),    // square queen g5
+    S::new(5, 23),     // square queen h5
+    S::new(-3, -34),   // square queen a4
+    S::new(-26, 22),   // square queen b4
+    S::new(-11, 15),   // square queen c4
+    S::new(-14, 43),   // square queen d4
+    S::new(-6, 25),    // square queen e4
+    S::new(-4, 29),    // square queen f4
+    S::new(2, 26),     // square queen g4
+    S::new(1, 9),      // square queen h4
+    S::new(-15, -16),  // square queen a3
+    S::new(6, -35),    // square queen b3
+    S::new(-10, 6),    // square queen c3
+    S::new(-8, 1),     // square queen d3
+    S::new(-6, 7),     // square queen e3
+    S::new(2, 15),     // square queen f3
+    S::new(14, 7),     // square queen g3
+    S::new(7, -3),     // square queen h3
+    S::new(-36, -20),  // square queen a2
+    S::new(-11, -29),  // square queen b2
+    S::new(8, -44),    // square queen c2
+    S::new(-2, -24),   // square queen d2
+    S::new(5, -24),    // square queen e2
+    S::new(14, -34),   // square queen f2
+    S::new(1, -41),    // square queen g2
+    S::new(-4, -39),   // square queen h2
+    S::new(-4, -41),   // square queen a1
+    S::new(-11, -40),  // square queen b1
+    S::new(-4, -37),   // square queen c1
+    S::new(8, -55),    // square queen d1
+    S::new(-12, -11),  // square queen e1
+    S::new(-20, -37),  // square queen f1
+    S::new(-32, -21),  // square queen g1
+    S::new(-52, -48),  // square queen h1
+    S::new(-11, -74),  // square king a8
+    S::new(70, -43),   // square king b8
+    S::new(55, -23),   // square king c8
+    S::new(31, -25),   // square king d8
+    S::new(-37, -11),  // square king e8
+    S::new(-16, 10),   // square king f8
+    S::new(22, 1),     // square king g8
+    S::new(22, -12),   // square king h8
+    S::new(37, -18),   // square king a7
+    S::new(24, 6),     // square king b7
+    S::new(25, 4),     // square king c7
+    S::new(36, 9),     // square king d7
+    S::new(16, 7),     // square king e7
+    S::new(8, 26),     // square king f7
+    S::new(-12, 14),   // square king g7
+    S::new(-31, 8),    // square king h7
+    S::new(33, -3),    // square king a6
+    S::new(26, 6),     // square king b6
+    S::new(42, 10),    // square king c6
+    S::new(11, 6),     // square king d6
+    S::new(11, 8),     // square king e6
+    S::new(40, 24),    // square king f6
+    S::new(35, 27),    // square king g6
+    S::new(-2, 3),     // square king h6
+    S::new(0, -16),    // square king a5
+    S::new(-9, 8),     // square king b5
+    S::new(1, 13),     // square king c5
+    S::new(-21, 20),   // square king d5
+    S::new(-20, 14),   // square king e5
+    S::new(-22, 19),   // square king f5
+    S::new(-15, 10),   // square king g5
+    S::new(-60, -3),   // square king h5
+    S::new(-25, -25),  // square king a4
+    S::new(16, -14),   // square king b4
+    S::new(-27, 13),   // square king c4
+    S::new(-67, 20),   // square king d4
+    S::new(-81, 24),   // square king e4
+    S::new(-58, 15),   // square king f4
+    S::new(-40, 1),    // square king g4
+    S::new(-62, -15),  // square king h4
+    S::new(7, -27),    // square king a3
+    S::new(-2, -10),   // square king b3
+    S::new(-37, 9),    // square king c3
+    S::new(-77, 20),   // square king d3
+    S::new(-79, 23),   // square king e3
+    S::new(-60, 14),   // square king f3
+    S::new(-23, 2),    // square king g3
+    S::new(-26, -12),  // square king h3
+    S::new(12, -32),   // square king a2
+    S::new(15, -17),   // square king b2
+    S::new(-13, 4),    // square king c2
+    S::new(-72, 14),   // square king d2
+    S::new(-56, 15),   // square king e2
+    S::new(-28, 5),    // square king f2
+    S::new(15, -10),   // square king g2
+    S::new(17, -22),   // square king h2
+    S::new(-6, -55),   // square king a1
+    S::new(44, -40),   // square king b1
+    S::new(29, -23),   // square king c1
+    S::new(-58, -6),   // square king d1
+    S::new(8, -20),    // square king e1
+    S::new(-25, -8),   // square king f1
+    S::new(34, -28),   // square king g1
+    S::new(28, -47),   // square king h1
+    S::new(0, 0),      // passed rank 1
+    S::new(0, 0),      // passed rank 2
+    S::new(0, 0),      // passed rank 3
+    S::new(0, 0),      // passed rank 4
+    S::new(0, 0),      // passed rank 5
+    S::new(0, 0),      // passed rank 6
+    S::new(0, 0),      // passed rank 7
+    S::new(0, 0),      // passed rank 8
+    S::new(0, 0),      // passed free 1
+    S::new(0, 0),      // passed free 2
+    S::new(0, 0),      // passed free 3
+    S::new(0, 0),      // passed free 4
+    S::new(0, 0),      // passed free 5
+    S::new(0, 0),      // passed free 6
+    S::new(0, 0),      // passed free 7
+    S::new(0, 0),      // passed free 8
+    S::new(0, 0),      // passed own king distance 1
+    S::new(0, 0),      // passed own king distance 2
+    S::new(0, 0),      // passed own king distance 3
+    S::new(0, 0),      // passed own king distance 4
+    S::new(0, 0),      // passed own king distance 5
+    S::new(0, 0),      // passed own king distance 6
+    S::new(0, 0),      // passed own king distance 7
+    S::new(0, 0),      // passed own king distance 8
+    S::new(0, 0),      // passed enemy king distance 1
+    S::new(0, 0),      // passed enemy king distance 2
+    S::new(0, 0),      // passed enemy king distance 3
+    S::new(0, 0),      // passed enemy king distance 4
+    S::new(0, 0),      // passed enemy king distance 5
+    S::new(0, 0),      // passed enemy king distance 6
+    S::new(0, 0),      // passed enemy king distance 7
+    S::new(0, 0),      // passed enemy king distance 8
+    S::new(0, 0),      // passed protected
+    S::new(0, 0),      // isolated
+    S::new(0, 0),      // doubled
+    S::new(0, 0),      // supported
+    S::new(0, 0),      // phalanx
 ];

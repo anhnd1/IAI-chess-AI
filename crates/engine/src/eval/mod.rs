@@ -2,20 +2,23 @@
 //!
 //! Every contribution goes through one [`Tracer`] call, so the same code serves the
 //! search (no tracing, no cost), the per-term breakdown the coach and `andy eval`
-//! read ([`trace`]), and later the tuner. Each term is a (middlegame, endgame) pair;
-//! the two halves are blended linearly by game phase (knight/bishop = 1, rook = 2,
-//! queen = 4; 24 = all pieces on the board), so the score never jumps when material
-//! crosses a threshold.
+//! read ([`trace`]), and the tuner ([`features`]). Each term is a (middlegame,
+//! endgame) pair; the two halves are blended linearly by game phase (knight/bishop
+//! = 1, rook = 2, queen = 4; 24 = all pieces on the board), so the score never jumps
+//! when material crosses a threshold.
 //!
-//! Terms today: material and piece-square tables.
+//! All weights live in one flat list, [`weights::W`], indexed by the constants
+//! below. A new term starts at weight 0 (play unchanged) and gets its value from
+//! `andy tune`.
 
+mod pawns;
 mod score;
 mod weights;
 
 use shakmaty::{Chess, Color, Position as _, Role};
 
 pub use score::S;
-use weights::{PIECE_VALUE, PSQT};
+use weights::W;
 
 /// Phase weight per role (pawn, knight, bishop, rook, queen, king).
 const PHASE_WEIGHT: [i32; 6] = [0, 1, 1, 2, 4, 0];
@@ -29,26 +32,62 @@ pub enum Term {
     Material,
     /// Piece-square tables: how good each piece's square is.
     Placement,
+    /// Passed pawns: no enemy pawn can stop them on the way to promotion.
+    PassedPawns,
+    /// Isolated, doubled, supported, and side-by-side pawns.
+    PawnStructure,
 }
 
 impl Term {
-    pub const COUNT: usize = 2;
-    pub const ALL: [Term; Term::COUNT] = [Term::Material, Term::Placement];
+    pub const COUNT: usize = 4;
+    pub const ALL: [Term; Term::COUNT] = [
+        Term::Material,
+        Term::Placement,
+        Term::PassedPawns,
+        Term::PawnStructure,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
             Term::Material => "material",
             Term::Placement => "placement",
+            Term::PassedPawns => "passed pawns",
+            Term::PawnStructure => "pawn structure",
         }
     }
 }
 
-/// Index of the first piece value (pawn .. king) among the parameters.
+// Parameter indices into `W`. Tables indexed by relative rank (0 = own first rank)
+// have 8 entries.
+/// Piece values: pawn .. king.
 pub const MATERIAL_BASE: usize = 0;
-/// Index of the first piece-square entry: `PSQT_BASE + role * 64 + table index`.
+/// Piece-square entries: `PSQT_BASE + role * 64 + table index`.
 pub const PSQT_BASE: usize = 6;
+/// A passed pawn, by relative rank.
+pub const PASSED_RANK: usize = PSQT_BASE + 6 * 64;
+/// A passed pawn whose next square is empty, by relative rank.
+pub const PASSED_FREE: usize = PASSED_RANK + 8;
+/// Per square of distance from the own king to the pawn's next square, by rank.
+pub const PASSED_OWN_KING: usize = PASSED_FREE + 8;
+/// Per square of distance from the enemy king to the pawn's next square, by rank.
+pub const PASSED_ENEMY_KING: usize = PASSED_OWN_KING + 8;
+/// A passed pawn defended by a pawn.
+pub const PASSED_PROTECTED: usize = PASSED_ENEMY_KING + 8;
+/// A pawn with no own pawn on either neighboring file.
+pub const ISOLATED: usize = PASSED_PROTECTED + 1;
+/// A pawn with an own pawn in front of it on the same file.
+pub const DOUBLED: usize = ISOLATED + 1;
+/// A pawn defended by a pawn.
+pub const SUPPORTED: usize = DOUBLED + 1;
+/// A pawn with an own pawn beside it on the same rank.
+pub const PHALANX: usize = SUPPORTED + 1;
 /// Number of tunable (middlegame, endgame) parameters.
-pub const N_PARAMS: usize = PSQT_BASE + 6 * 64;
+pub const N_PARAMS: usize = PHALANX + 1;
+
+const _: () = assert!(
+    W.len() == N_PARAMS,
+    "weights.rs does not match the parameters"
+);
 
 /// Receives every evaluation contribution: `count` times parameter `param` (whose
 /// current weight is `w`, in family `term`) for `color`.
@@ -66,23 +105,32 @@ impl Tracer for NoTrace {
 
 /// The current weights as one flat list, indexed like the tracer's `param`.
 pub fn weights() -> Vec<S> {
-    let mut w = PIECE_VALUE.to_vec();
-    for table in PSQT {
-        w.extend_from_slice(&table);
-    }
-    w
+    W.to_vec()
 }
 
-/// A readable name for a parameter, e.g. `value knight` or `square bishop c4`.
+/// A readable name for a parameter, e.g. `value knight`, `square bishop c4`, or
+/// `passed rank 6` (ranks counted from the pawn's own side, 1 to 8).
 pub fn param_name(param: usize) -> String {
     const ROLES: [&str; 6] = ["pawn", "knight", "bishop", "rook", "queen", "king"];
-    if param < PSQT_BASE {
-        format!("value {}", ROLES[param - MATERIAL_BASE])
-    } else {
-        let (role, i) = ((param - PSQT_BASE) / 64, (param - PSQT_BASE) % 64);
-        // Tables are laid out from White's side with rank 8 first.
-        let square = shakmaty::Square::new((i ^ 56) as u32);
-        format!("square {} {square}", ROLES[role])
+    let ranked = |group: &str, base: usize| format!("{group} {}", param - base + 1);
+    match param {
+        p if p < PSQT_BASE => format!("value {}", ROLES[p - MATERIAL_BASE]),
+        p if p < PASSED_RANK => {
+            let (role, i) = ((p - PSQT_BASE) / 64, (p - PSQT_BASE) % 64);
+            // Tables are laid out from White's side with rank 8 first.
+            let square = shakmaty::Square::new((i ^ 56) as u32);
+            format!("square {} {square}", ROLES[role])
+        }
+        p if p < PASSED_FREE => ranked("passed rank", PASSED_RANK),
+        p if p < PASSED_OWN_KING => ranked("passed free", PASSED_FREE),
+        p if p < PASSED_ENEMY_KING => ranked("passed own king distance", PASSED_OWN_KING),
+        p if p < PASSED_PROTECTED => ranked("passed enemy king distance", PASSED_ENEMY_KING),
+        PASSED_PROTECTED => "passed protected".into(),
+        ISOLATED => "isolated".into(),
+        DOUBLED => "doubled".into(),
+        SUPPORTED => "supported".into(),
+        PHALANX => "phalanx".into(),
+        _ => format!("param {param}"),
     }
 }
 
@@ -130,33 +178,15 @@ pub fn blend(features: &Features, weights: &[S]) -> i32 {
 /// Rust source for `eval/weights.rs` holding `weights` (as returned by [`weights`]),
 /// so the tuner can write its result back into the engine.
 pub fn weights_source(weights: &[S]) -> String {
-    const ROLES: [&str; 6] = ["Pawn", "Knight", "Bishop", "Rook", "Queen", "King"];
     let mut s = String::from(
-        "//! Evaluation weights, (middlegame, endgame) pairs in centipawns.\n\
-         //!\n\
-         //! Piece values, then piece-square tables holding the bonus of each square\n\
-         //! relative to the piece value (positive = better square). Tables are laid\n\
-         //! out as seen from White: the first row is rank 8. Index with `sq ^ 56` for\n\
-         //! White, `sq` for Black. Written by `andy tune`.\n\n\
-         use super::score::S;\n\n\
-         /// Piece values by role (pawn, knight, bishop, rook, queen, king).\n\
-         pub const PIECE_VALUE: [S; 6] = [\n",
+        "//! Evaluation weights: (middlegame, endgame) pairs in centipawns, one per\n\
+         //! parameter, in the order of the index constants in `eval/mod.rs`. Written by\n\
+         //! `andy tune`; edit by hand only to add a parameter (at weight 0).\n\n\
+         use super::score::S;\n\n",
     );
-    for (r, role) in ROLES.iter().enumerate() {
-        let w = weights[MATERIAL_BASE + r];
-        s += &format!("    S::new({}, {}), // {role}\n", w.mg, w.eg);
-    }
-    s += "];\n\n/// Piece-square bonuses by role, relative to the piece value.\n";
-    s += "pub const PSQT: [[S; 64]; 6] = [\n";
-    for (r, role) in ROLES.iter().enumerate() {
-        s += &format!("    // {role}\n    [\n");
-        for row in 0..8 {
-            for col in 0..8 {
-                let w = weights[PSQT_BASE + r * 64 + row * 8 + col];
-                s += &format!("        S::new({}, {}),\n", w.mg, w.eg);
-            }
-        }
-        s += "    ],\n";
+    s += &format!("pub const W: [S; {}] = [\n", weights.len());
+    for (p, w) in weights.iter().enumerate() {
+        s += &format!("    S::new({}, {}), // {}\n", w.mg, w.eg, param_name(p));
     }
     s += "];\n";
     s
@@ -238,10 +268,8 @@ const PIECE_SQUARE: [[S; 64]; 6] = {
     while r < 6 {
         let mut i = 0;
         while i < 64 {
-            table[r][i] = S::new(
-                PIECE_VALUE[r].mg + PSQT[r][i].mg,
-                PIECE_VALUE[r].eg + PSQT[r][i].eg,
-            );
+            let (value, square) = (W[MATERIAL_BASE + r], W[PSQT_BASE + r * 64 + i]);
+            table[r][i] = S::new(value.mg + square.mg, value.eg + square.eg);
             i += 1;
         }
         r += 1;
@@ -264,23 +292,24 @@ fn eval_impl<T: Tracer>(pos: &Chess, t: &mut T) -> i32 {
                 let i = sq.to_usize() ^ flip;
                 acc[color as usize] += PIECE_SQUARE[r][i];
                 phase += PHASE_WEIGHT[r];
-                t.add(color, Term::Material, MATERIAL_BASE + r, PIECE_VALUE[r], 1);
-                t.add(
-                    color,
-                    Term::Placement,
-                    PSQT_BASE + r * 64 + i,
-                    PSQT[r][i],
-                    1,
-                );
+                let (value, square) = (MATERIAL_BASE + r, PSQT_BASE + r * 64 + i);
+                t.add(color, Term::Material, value, W[value], 1);
+                t.add(color, Term::Placement, square, W[square], 1);
             }
         }
     }
+    pawns::evaluate(board, t, &mut acc);
     (acc[Color::White as usize] - acc[Color::Black as usize]).taper(phase.min(MAX_PHASE))
 }
 
 #[cfg(test)]
 fn psqt(role: Role, sq: shakmaty::Square, flip: usize) -> S {
-    PSQT[role as usize - 1][sq.to_usize() ^ flip]
+    W[PSQT_BASE + (role as usize - 1) * 64 + (sq.to_usize() ^ flip)]
+}
+
+#[cfg(test)]
+fn piece_value(role: Role) -> S {
+    W[MATERIAL_BASE + role as usize - 1]
 }
 
 #[cfg(test)]
@@ -348,6 +377,59 @@ mod tests {
             param_name(PSQT_BASE + 64 + (shakmaty::Square::C3.to_usize() ^ 56)),
             "square knight c3"
         );
+        assert_eq!(param_name(PASSED_RANK + 5), "passed rank 6");
+        assert_eq!(param_name(PHALANX), "phalanx");
+    }
+
+    /// Every term must treat both colors alike, even at weight 0: mirroring the
+    /// position negates every feature count.
+    #[test]
+    fn features_flip_with_the_colors() {
+        for pos in all_positions() {
+            let flipped: Vec<(usize, i32)> = features(&mirrored(&pos))
+                .counts
+                .into_iter()
+                .map(|(p, n)| (p, -n))
+                .collect();
+            assert_eq!(features(&pos).counts, flipped);
+        }
+    }
+
+    fn count(fen: &str, param: usize) -> i32 {
+        features(&chess(fen))
+            .counts
+            .iter()
+            .find(|&&(p, _)| p == param)
+            .map_or(0, |&(_, n)| n)
+    }
+
+    #[test]
+    fn pawn_structure_textbook_cases() {
+        // White: a2 isolated, c2/c3 doubled (c3 in front), e4/f4 side by side.
+        // Black: h7 alone.
+        let fen = "4k3/7p/8/8/4PP2/2P5/P1P5/4K3 w - - 0 1";
+        assert_eq!(
+            count(fen, ISOLATED),
+            1 + 2 - 1,
+            "a2, c2, c3 isolated; h7 too"
+        );
+        assert_eq!(count(fen, DOUBLED), 1, "c2 has c3 in front");
+        assert_eq!(count(fen, PHALANX), 2, "e4 and f4");
+        // A protected passed pawn on d6 (supported by e5), no black pawns.
+        let fen = "4k3/8/3P4/4P3/8/8/8/4K3 w - - 0 1";
+        assert_eq!(
+            count(fen, PASSED_RANK + 5),
+            1,
+            "d6 is on White's sixth rank"
+        );
+        assert_eq!(count(fen, PASSED_PROTECTED), 1);
+        assert_eq!(count(fen, PASSED_FREE + 5), 1);
+        // Blocked by a black pawn on the same file in front: not passed.
+        let fen = "4k3/3p4/8/3P4/8/8/8/4K3 w - - 0 1";
+        assert_eq!(count(fen, PASSED_RANK + 4), 0);
+        // An enemy pawn on an adjacent file ahead also stops it.
+        let fen = "4k3/2p5/8/3P4/8/8/8/4K3 w - - 0 1";
+        assert_eq!(count(fen, PASSED_RANK + 4), 0);
     }
 
     #[test]
@@ -391,7 +473,7 @@ mod tests {
     /// say "better or worse square than average".
     #[test]
     fn piece_values_are_sensible() {
-        let v = |r: Role| PIECE_VALUE[r as usize - 1];
+        let v = piece_value;
         assert!(v(Role::Pawn).mg < v(Role::Knight).mg);
         assert!(v(Role::Knight).mg <= v(Role::Bishop).mg);
         assert!(v(Role::Bishop).mg < v(Role::Rook).mg);
@@ -406,7 +488,7 @@ mod tests {
         // Phase = 2 * (R 2 + B 1 + Q 4) = 14.
         let with = chess("r1bqk3/8/8/8/4P3/8/8/R1BQK3 w - - 0 1");
         let without = chess("r1bqk3/8/8/8/8/8/8/R1BQK3 w - - 0 1");
-        let pawn = (PIECE_VALUE[0] + psqt(Role::Pawn, shakmaty::Square::E4, 56)).taper(14);
+        let pawn = (piece_value(Role::Pawn) + psqt(Role::Pawn, shakmaty::Square::E4, 56)).taper(14);
         let delta = evaluate_white(&with) - evaluate_white(&without);
         assert!(
             (delta - pawn).abs() <= 1,
