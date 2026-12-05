@@ -51,6 +51,34 @@ fn zugzwang_is_not_hidden_by_null_move() {
     assert_eq!(uci(r.best_move), "e1f1");
 }
 
+fn best_with_contempt(fen: &str, moves: &str, contempt: i32, d: u32) -> String {
+    let mut pos = Position::from_fen(fen).unwrap();
+    for m in moves.split_whitespace() {
+        pos.play_uci(m).unwrap();
+    }
+    let mut searcher = Searcher::new();
+    searcher.set_contempt(contempt);
+    uci(searcher.search(&mut pos, depth(d), |_| {}).best_move)
+}
+
+/// After 1.Nf3 Nf6 2.Ng1, 2...Ng8 repeats the start position. In an equal position
+/// Andy avoids the draw with contempt, and heads for it when it values draws.
+#[test]
+fn contempt_avoids_a_draw_in_an_equal_position() {
+    let start = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+    let line = "g1f3 g8f6 f3g1";
+    assert_ne!(best_with_contempt(start, line, 50, 5), "f6g8");
+    assert_eq!(best_with_contempt(start, line, -200, 5), "f6g8");
+}
+
+/// A queen down, Black can repeat the position with Kg8. Contempt makes a draw
+/// slightly bad, but losing is much worse: Andy takes the draw.
+#[test]
+fn contempt_still_takes_a_draw_when_losing() {
+    let fen = "6k1/5ppp/5n2/8/8/8/5PPP/3Q2K1 w - - 0 1";
+    assert_eq!(best_with_contempt(fen, "g1h1 g8h8 h1g1", 20, 5), "h8g8");
+}
+
 /// With flat mate scores every mate looks the same. Here Qg7# mates at
 /// once while slower mates exist too; the shortest must be preferred.
 #[test]

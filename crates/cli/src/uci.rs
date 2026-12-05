@@ -32,6 +32,8 @@ struct Options {
     /// Reject a book move scoring this many centipawns below the search's best move
     /// (0 = trust the book).
     book_guard: u32,
+    /// Centipawns a draw is worse than equal for Andy (see `Searcher::set_contempt`).
+    contempt: i32,
 }
 
 impl Default for Options {
@@ -45,6 +47,7 @@ impl Default for Options {
             book_variety: 50,
             book_max_ply: 20,
             book_guard: 150,
+            contempt: 20,
         }
     }
 }
@@ -85,9 +88,11 @@ pub fn run() {
 impl UciEngine {
     fn new() -> Self {
         let options = Options::default();
+        let mut searcher = Searcher::with_hash(options.hash_mb);
+        searcher.set_contempt(options.contempt);
         Self {
             position: Position::startpos(),
-            searcher: Some(Searcher::with_hash(options.hash_mb)),
+            searcher: Some(searcher),
             running: None,
             options,
             book: BookState::NotLoaded,
@@ -174,6 +179,13 @@ impl UciEngine {
             "bookmaxply" => {
                 if let Some(v) = number() {
                     self.options.book_max_ply = v.min(1000) as u32;
+                }
+            }
+            "contempt" => {
+                if let Ok(v) = value.parse::<i32>() {
+                    self.options.contempt = v.clamp(-500, 500);
+                    let cp = self.options.contempt;
+                    self.searcher_mut().set_contempt(cp);
                 }
             }
             "bookguard" => {
@@ -353,6 +365,10 @@ fn print_id() {
     println!(
         "option name BookMaxPly type spin default {} min 0 max 1000",
         defaults.book_max_ply
+    );
+    println!(
+        "option name Contempt type spin default {} min -500 max 500",
+        defaults.contempt
     );
     println!(
         "option name BookGuard type spin default {} min 0 max 10000",

@@ -672,13 +672,20 @@ impl Session {
         }
         match EngineProcess::spawn(&self.engine_path, id, self.events.clone()) {
             Ok(mut p) => {
-                let setup = if id == EngineId::Analysis {
-                    "setoption name OwnBook value false"
+                // The eval bar must show the plain evaluation: no book, and a draw
+                // is worth exactly 0 (the playing engines avoid draws a little).
+                let setup: &[&str] = if id == EngineId::Analysis {
+                    &[
+                        "setoption name OwnBook value false",
+                        "setoption name Contempt value 0",
+                    ]
                 } else {
-                    "setoption name Move Overhead value 100"
+                    &["setoption name Move Overhead value 100"]
                 };
                 let _ = p.send("uci").await;
-                let _ = p.send(setup).await;
+                for line in setup {
+                    let _ = p.send(line).await;
+                }
                 let _ = p.send("ucinewgame").await;
                 self.slots[id.index()] = EngineSlot {
                     process: Some(p),

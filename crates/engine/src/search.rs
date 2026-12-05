@@ -171,6 +171,8 @@ pub struct Searcher {
     pv: Vec<Vec<Move>>,
     /// Best root move of the previous iteration, searched first.
     root_best: Option<Move>,
+    /// See [`Searcher::set_contempt`].
+    contempt: i32,
     /// Late move reduction by `[depth][move index]`.
     lmr: Box<[[u8; 64]; 64]>,
 }
@@ -204,7 +206,24 @@ impl Searcher {
             aborted: false,
             pv: (0..=MAX_PLY).map(|_| Vec::with_capacity(MAX_PLY)).collect(),
             root_best: None,
+            contempt: 0,
             lmr: lmr_table(),
+        }
+    }
+
+    /// Contempt in centipawns: how much worse than equal a draw is for the side to
+    /// move at the root (0 = a draw is worth exactly 0). With contempt, Andy avoids
+    /// draws in equal positions but still takes one when every alternative is worse.
+    pub fn set_contempt(&mut self, cp: i32) {
+        self.contempt = cp;
+    }
+
+    /// The score of a draw for the side to move at `ply`.
+    fn draw_score(&self, ply: usize) -> i32 {
+        if ply.is_multiple_of(2) {
+            -self.contempt
+        } else {
+            self.contempt
         }
     }
 
@@ -385,7 +404,7 @@ impl Searcher {
         }
 
         if ply > 0 && (pos.is_repetition() || pos.chess().is_insufficient_material()) {
-            return 0;
+            return self.draw_score(ply);
         }
         let in_check = pos.is_check();
         let fifty_moves = ply > 0 && pos.chess().halfmoves() >= 100;
@@ -396,7 +415,7 @@ impl Searcher {
             // Not in check here, so a fifty-move position is a draw even if it is
             // stalemate; quiescence handles everything else.
             return if fifty_moves {
-                0
+                self.draw_score(ply)
             } else {
                 self.qsearch(pos, ply, alpha, beta)
             };
@@ -405,10 +424,14 @@ impl Searcher {
         // ends most nodes before that. Checkmate is checked first where it matters.
         if fifty_moves || ply >= MAX_PLY - 1 {
             if pos.legal_moves().is_empty() {
-                return if in_check { -MATE + ply as i32 } else { 0 };
+                return if in_check {
+                    -MATE + ply as i32
+                } else {
+                    self.draw_score(ply)
+                };
             }
             return if fifty_moves {
-                0
+                self.draw_score(ply)
             } else {
                 evaluate(pos.chess())
             };
@@ -437,7 +460,11 @@ impl Searcher {
         }
         let mut moves = pos.legal_moves();
         if moves.is_empty() {
-            return if in_check { -MATE + ply as i32 } else { 0 };
+            return if in_check {
+                -MATE + ply as i32
+            } else {
+                self.draw_score(ply)
+            };
         }
         // Internal iterative reduction: with no stored best move, move ordering is a
         // guess. Such nodes were rarely important in the previous iteration, so they
@@ -619,7 +646,11 @@ impl Searcher {
         let in_check = pos.is_check();
         let mut moves = pos.legal_moves();
         if moves.is_empty() {
-            return if in_check { -MATE + ply as i32 } else { 0 };
+            return if in_check {
+                -MATE + ply as i32
+            } else {
+                self.draw_score(ply)
+            };
         }
         if ply >= MAX_PLY - 1 {
             return evaluate(pos.chess());
