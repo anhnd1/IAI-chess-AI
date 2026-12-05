@@ -229,7 +229,7 @@ impl Tracer for CountTracer {
 /// The tuner's view of a position.
 pub fn features(pos: &Chess) -> Features {
     let mut tracer = CountTracer::default();
-    eval_impl(pos, &mut tracer);
+    eval_impl(pos, &mut tracer, None);
     Features {
         phase: phase(pos),
         counts: tracer.counts.into_iter().filter(|&(_, n)| n != 0).collect(),
@@ -288,6 +288,34 @@ impl Tracer for FamilyTracer {
     }
 }
 
+/// The search's evaluator: the same evaluation as [`evaluate`], with a cache for
+/// the pawn terms. Each searcher owns one, so there is no shared state.
+#[derive(Default)]
+pub struct Evaluator {
+    pawns: pawns::PawnTable,
+}
+
+impl Evaluator {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Forgets the cache (a new game).
+    pub fn clear(&mut self) {
+        self.pawns.clear();
+    }
+
+    /// Exactly [`evaluate`], faster.
+    pub fn evaluate(&mut self, pos: &Chess) -> i32 {
+        let white = eval_impl(pos, &mut NoTrace, Some(&mut self.pawns));
+        if pos.turn() == Color::White {
+            white
+        } else {
+            -white
+        }
+    }
+}
+
 /// Evaluation in centipawns from the side to move's point of view.
 pub fn evaluate(pos: &Chess) -> i32 {
     let white = evaluate_white(pos);
@@ -300,13 +328,13 @@ pub fn evaluate(pos: &Chess) -> i32 {
 
 /// Evaluation in centipawns from White's point of view.
 pub fn evaluate_white(pos: &Chess) -> i32 {
-    eval_impl(pos, &mut NoTrace)
+    eval_impl(pos, &mut NoTrace, None)
 }
 
 /// The evaluation broken down by term family, for explanations and debugging.
 pub fn trace(pos: &Chess) -> EvalTrace {
     let mut tracer = FamilyTracer::default();
-    let total = eval_impl(pos, &mut tracer);
+    let total = eval_impl(pos, &mut tracer, None);
     let phase = phase(pos);
     let mut blended = [0; Term::COUNT];
     for term in Term::ALL {
@@ -347,7 +375,7 @@ const PIECE_SQUARE: [[S; 64]; 6] = {
     table
 };
 
-fn eval_impl<T: Tracer>(pos: &Chess, t: &mut T) -> i32 {
+fn eval_impl<T: Tracer>(pos: &Chess, t: &mut T, pawn_cache: Option<&mut pawns::PawnTable>) -> i32 {
     let board = pos.board();
     let mut acc = [S::ZERO; 2];
     let mut phase = 0;
@@ -368,7 +396,7 @@ fn eval_impl<T: Tracer>(pos: &Chess, t: &mut T) -> i32 {
             }
         }
     }
-    pawns::evaluate(board, t, &mut acc);
+    pawns::evaluate(board, t, &mut acc, pawn_cache);
     pieces::evaluate(board, t, &mut acc);
     (acc[Color::White as usize] - acc[Color::Black as usize]).taper(phase.min(MAX_PHASE))
 }
@@ -524,6 +552,23 @@ mod tests {
         let fen = "4k3/8/8/8/8/8/5PPP/6K1 w - - 0 1";
         assert_eq!(count(fen, KING_SHELTER + 1), 3);
         assert_eq!(count(fen, KING_OPEN_FILE), -3);
+    }
+
+    /// The cached evaluation equals the plain one, also when positions repeat and
+    /// after clearing.
+    #[test]
+    fn cache_is_transparent() {
+        let mut evaluator = Evaluator::new();
+        for _ in 0..2 {
+            for pos in all_positions() {
+                assert_eq!(evaluator.evaluate(&pos), evaluate(&pos));
+                assert_eq!(
+                    evaluator.evaluate(&mirrored(&pos)),
+                    evaluate(&mirrored(&pos))
+                );
+            }
+            evaluator.clear();
+        }
     }
 
     #[test]

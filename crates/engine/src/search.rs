@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use shakmaty::{Board, Color, Move, Position as _, Role};
 
-use crate::eval::evaluate;
+use crate::eval::Evaluator;
 use crate::position::Position;
 use crate::see::{see, value as see_value};
 use crate::time::{self, TimeBudget};
@@ -153,6 +153,7 @@ pub struct Searcher {
     /// `ponderhit`, which starts the clock from that moment.
     ponder: Arc<AtomicBool>,
     tt: TranspositionTable,
+    evaluator: Evaluator,
     killers: [[Option<Move>; 2]; MAX_PLY + 1],
     /// `history[color][from][to]`.
     history: Box<[[[i32; 64]; 64]; 2]>,
@@ -194,6 +195,7 @@ impl Searcher {
             stop: Arc::new(AtomicBool::new(false)),
             ponder: Arc::new(AtomicBool::new(false)),
             tt: TranspositionTable::new(mb),
+            evaluator: Evaluator::new(),
             killers: [[None; 2]; MAX_PLY + 1],
             history: Box::new([[[0; 64]; 64]; 2]),
             limits: Limits::default(),
@@ -247,6 +249,7 @@ impl Searcher {
     /// Forgets everything learned so far (UCI `ucinewgame`).
     pub fn clear(&mut self) {
         self.tt.clear();
+        self.evaluator.clear();
         self.killers = [[None; 2]; MAX_PLY + 1];
         *self.history = [[[0; 64]; 64]; 2];
     }
@@ -445,7 +448,7 @@ impl Searcher {
             return if fifty_moves {
                 self.draw_score(ply)
             } else {
-                evaluate(pos.chess())
+                self.evaluator.evaluate(pos.chess())
             };
         }
 
@@ -490,7 +493,7 @@ impl Searcher {
         let static_eval = if in_check {
             -INFINITY
         } else {
-            evaluate(pos.chess())
+            self.evaluator.evaluate(pos.chess())
         };
 
         // Reverse futility pruning: close to the leaves, a position this far above
@@ -665,12 +668,12 @@ impl Searcher {
             };
         }
         if ply >= MAX_PLY - 1 {
-            return evaluate(pos.chess());
+            return self.evaluator.evaluate(pos.chess());
         }
 
         let mut best = -INFINITY;
         if !in_check {
-            let stand_pat = evaluate(pos.chess());
+            let stand_pat = self.evaluator.evaluate(pos.chess());
             if stand_pat >= beta {
                 return stand_pat;
             }

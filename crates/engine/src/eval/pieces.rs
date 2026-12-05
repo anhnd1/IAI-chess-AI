@@ -6,9 +6,9 @@ use shakmaty::attacks::{
 use shakmaty::{Bitboard, Board, Color, Role, Square};
 
 use super::{
-    BISHOP_PAIR, HANGING, KING_ATTACKERS, KING_OPEN_FILE, KING_SHELTER, KING_ZONE_HITS,
-    MOBILITY_BISHOP, MOBILITY_KNIGHT, MOBILITY_QUEEN, MOBILITY_ROOK, PINNED, ROOK_OPEN_FILE,
-    ROOK_SEMI_OPEN_FILE, S, THREAT_BY_PAWN, Term, Tracer, W,
+    BISHOP_PAIR, HANGING, KING_ATTACKERS, KING_ZONE_HITS, MOBILITY_BISHOP, MOBILITY_KNIGHT,
+    MOBILITY_QUEEN, MOBILITY_ROOK, PINNED, ROOK_OPEN_FILE, ROOK_SEMI_OPEN_FILE, S, THREAT_BY_PAWN,
+    Term, Tracer, W,
 };
 
 const FILE_A: u64 = 0x0101_0101_0101_0101;
@@ -166,30 +166,6 @@ pub(super) fn evaluate<T: Tracer>(board: &Board, t: &mut T, acc: &mut [S; 2]) {
             let pinned = pinned(board, color, king).count_ones() as i32;
             if pinned > 0 {
                 add(t, acc, color, Term::Threats, PINNED, pinned);
-            }
-            // Pawn shelter: on the king's file and its neighbors, the nearest own pawn
-            // in front of the king, by rank distance (0 = no pawn in front).
-            let (kf, kr) = (king.file() as usize, king.rank() as usize);
-            for f in kf.saturating_sub(1)..=(kf + 1).min(7) {
-                let on_file = pawns[c] & (FILE_A << f);
-                let ahead = Bitboard(on_file)
-                    .into_iter()
-                    .map(|p| p.rank() as usize)
-                    .filter(|&r| {
-                        if color == Color::White {
-                            r > kr
-                        } else {
-                            r < kr
-                        }
-                    })
-                    .map(|r| r.abs_diff(kr))
-                    .min()
-                    .unwrap_or(0)
-                    .min(7);
-                add(t, acc, color, Term::KingSafety, KING_SHELTER + ahead, 1);
-                if on_file == 0 {
-                    add(t, acc, color, Term::KingSafety, KING_OPEN_FILE, 1);
-                }
             }
         }
     }
